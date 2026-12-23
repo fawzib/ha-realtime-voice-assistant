@@ -4,6 +4,12 @@
 
 # Amazon Nova Sonic for Home Assistant
 
+[![CI checks: HACS and Hassfest](https://img.shields.io/badge/CI-HACS%20%2B%20Hassfest-377BC4?logo=github&logoColor=white)](.github/workflows/validate.yml)
+[![Latest release](https://img.shields.io/github/v/release/fawzib/ha-amazon-nova-sonic?color=ec8649)](https://github.com/fawzib/ha-amazon-nova-sonic/releases/latest)
+[![HACS custom repository](https://img.shields.io/badge/HACS-custom-80B52F)](#hacs)
+[![Home Assistant integration](https://img.shields.io/badge/Home%20Assistant-integration-41BDF5?logo=homeassistant&logoColor=white)](#install)
+[![Nova Live realtime voice](https://img.shields.io/badge/Nova%20Live-realtime%20voice-202020)](#using-nova-live)
+
 Talk to **Amazon Nova 2.5 Sonic** through Home Assistant Assist. Nova Live plays the first audio chunks while the rest of the answer is still being generated. Speak over an answer to interrupt it, then ask a follow-up in the same chat.
 
 [![Open Amazon Nova Sonic in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=fawzib&repository=ha-amazon-nova-sonic&category=integration)
@@ -143,6 +149,7 @@ Try a personality prompt such as “Answer in the language I use. Keep routine r
 | Symptom | Check |
 | --- | --- |
 | Add integration cannot find Nova | Install the files first, restart Core and check the folder path for accidental nesting. |
+| Unable to load custom panel | After a Core restart, reload Nova Live. If a reverse proxy caches a 404, clear that asset's cache or wait for it to expire. The panel now uses a fixed `/amazon_nova_sonic/live.js` path with a query string based on file contents. |
 | Nova Live cannot find an assistant | Save one assistant with Nova selected for all three engines, then reload the page. |
 | Replies appear without speech | Use Nova Live or the Assist microphone. Check browser audio permissions and the output device. |
 | No microphone or unexpected interruptions | Use HTTPS, check site permissions, and try headphones in a quieter room. |

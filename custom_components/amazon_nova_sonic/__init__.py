@@ -1,5 +1,6 @@
 """Home Assistant integration for Amazon Nova Sonic."""
 
+from hashlib import sha256
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -13,12 +14,13 @@ from .realtime import Runtime
 PLATFORMS = [Platform.CONVERSATION, Platform.STT, Platform.TTS]
 
 
-MODULE = "/amazon_nova_sonic/live-131.js"
+PANEL_FILE = Path(__file__).with_name("live.js")
+MODULE = f"/{DOMAIN}/{PANEL_FILE.name}"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(MODULE, str(Path(__file__).with_name("live.js")), False)]
+        [StaticPathConfig(MODULE, str(PANEL_FILE), False)]
     )
     return True
 
@@ -38,6 +40,9 @@ async def async_migrate_entry(hass, entry):
 
 
 async def async_setup_entry(hass, entry):
+    # Keep the route stable and invalidate cached scripts only when their bytes change.
+    script = await hass.async_add_executor_job(PANEL_FILE.read_bytes)
+    fingerprint = sha256(script).hexdigest()[:12]
     entry.runtime_data = Runtime(hass, entry.data)
     entry.async_on_unload(entry.add_update_listener(_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -56,7 +61,7 @@ async def async_setup_entry(hass, entry):
         webcomponent_name="amazon-nova-live",
         sidebar_title="Nova Live",
         sidebar_icon="mdi:waveform",
-        module_url=MODULE,
+        module_url=f"{MODULE}?v={fingerprint}",
         embed_iframe=False,
         require_admin=False,
         config={

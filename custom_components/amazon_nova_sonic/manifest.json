@@ -1,7 +1,6 @@
 {
   "domain": "amazon_nova_sonic",
   "name": "Amazon Nova Sonic",
-  "version": "0.1",
   "codeowners": ["@fawzib"],
   "config_flow": true,
   "dependencies": [
@@ -19,5 +18,6 @@
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/fawzib/ha-amazon-nova-sonic/issues",
   "requirements": [],
-  "single_config_entry": true
+  "single_config_entry": true,
+  "version": "0.1"
 }

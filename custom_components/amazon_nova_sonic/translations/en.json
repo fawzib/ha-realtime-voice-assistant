@@ -1,0 +1,40 @@
+{
+  "title": "Amazon Nova Sonic",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Amazon Nova Sonic",
+        "description": "Enter one key or separate multiple keys with commas. A random key is selected per conversation. Audio, chat and requested device information go to Amazon through the direct Nova API.",
+        "data": {
+          "api_keys": "Nova API keys",
+          "voice": "Voice",
+          "prompt": "Personality and system prompt",
+          "access": "Home Assistant device access"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Enter valid keys separated by commas, without labels."
+    },
+    "abort": {
+      "single_instance_allowed": "Amazon Nova Sonic is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Amazon Nova Sonic",
+        "description": "{count} keys configured. Leave the key field blank to keep them or enter the replacement list. Changes start fresh sessions. Enter one key or separate multiple keys with commas. A random key is selected per conversation. Audio, chat and requested device information go to Amazon through the direct Nova API.",
+        "data": {
+          "api_keys": "Nova API keys",
+          "voice": "Voice",
+          "prompt": "Personality and system prompt",
+          "access": "Home Assistant device access"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Enter valid keys separated by commas, without labels."
+    }
+  }
+}

@@ -2,6 +2,12 @@
 
 DOMAIN = "amazon_nova_sonic"
 NAME = "Amazon Nova Sonic"
+DEFAULT_TEMPERATURE = 0.70
+DEFAULT_TOP_P = 0.90
+DEFAULT_MAX_TOKENS = 3000
+DEFAULT_SPEED = 1.0
+MIN_SPEED = 0.75
+MAX_SPEED = 1.50
 LANGUAGES = [
     "en",
     "en-US",

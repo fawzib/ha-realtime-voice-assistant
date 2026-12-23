@@ -13,7 +13,7 @@ from .realtime import Runtime
 PLATFORMS = [Platform.CONVERSATION, Platform.STT, Platform.TTS]
 
 
-MODULE = "/amazon_nova_sonic/live-120.js"
+MODULE = "/amazon_nova_sonic/live-130.js"
 
 
 async def async_setup(hass, config):

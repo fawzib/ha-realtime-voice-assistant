@@ -51,7 +51,7 @@ Use one installation method per instance. For manual upgrades, replace the integ
 4. Select **Amazon Nova Sonic** for all three fields, **Conversation agent**, **Speech-to-text** and **Text-to-speech**. Turn off **Prefer handling commands locally** so Nova can remember device requests. Save the assistant.
 5. Refresh the browser and open **Nova Live** in the sidebar. Type “Remember the word orchard.” Then enable **Hands-free**, allow microphone access and ask “What word did I give you?”
 
-To change the voice, keys, personality or access later, go to **Settings → Devices & services → Amazon Nova Sonic → Configure**. Leave the key field empty to keep the current keys. Entering keys replaces the entire list. Saving starts fresh conversations.
+To change the voice, keys, personality or access later, go to **Settings → Devices & services → Amazon Nova Sonic → Configure**. Existing keys are kept automatically. To replace the entire list, select **Replace API keys** and enter the new keys on the next screen. Saving starts fresh conversations.
 
 ## Using Nova Live
 
@@ -78,6 +78,21 @@ Hands-free uses browser echo cancellation and a local volume threshold. Backgrou
 Choose entities in **Settings → Voice assistants → Expose**. Start with a test light. Ask “Is the desk lamp on?” before trying “Turn it on” and “Now turn it back off.” Check the actual state in Home Assistant.
 
 Exposed scripts appear as tools with their own inputs. Scenes use the turn-on intent. A script or scene can affect other devices, including hidden ones. Only expose actions you want voice users to trigger. For devices without a suitable native intent, expose a narrowly scoped script instead.
+
+## Response and speech settings
+
+Open **Settings → Devices & services → Amazon Nova Sonic → Configure**. Setup and Configure both show inline help. Upgrading from 1.2 keeps existing keys, voice, personality and device access. New settings use the defaults below until changed.
+
+| Setting | Default | How it works |
+| --- | --- | --- |
+| Temperature | 0.70 | Lower for repeatable answers, higher for variety. Range 0–1. |
+| Top P | 0.90 | Lower to narrow the set of likely words. Range 0–1. Change one sampling control at a time. |
+| Max token count (requested) | 3000 | Request 1–4096 output tokens per reply. The direct API can keep its own limit. Custom values also guide the model in the prompt. This is not a guaranteed cutoff. |
+| System instructions and personality | Editable starting prompt | Describe what Nova should say and how it should handle follow-ups. Clear the field to keep only the integration's device rules and any speech or length guidance. |
+| System speech instructions | Empty | Guide spoken delivery, pauses or pronunciation. For example, “Read times slowly and spell out initials.” This text is appended to the same model instructions and also applies to standalone speech synthesis. |
+| Playback speed | 1.00× | 0.75× to 1.50× in 0.05× steps. Applies to audio played through the Nova TTS engine, including Nova Live. |
+
+The [direct Nova API](https://nova.amazon.com/apis) takes temperature and Top P in `extra_body` and the requested limit in `session.max_output_tokens`. In tests, Nova 2.5 Sonic kept reporting a 3000-token limit and rejected changes to the generated audio speed. Home Assistant therefore adjusts playback locally with FFmpeg's pitch-preserving tempo filter. Normal speed bypasses the filter. Other speeds add a small streaming buffer and do not shorten the model's generation time.
 
 ## Voices and personality
 

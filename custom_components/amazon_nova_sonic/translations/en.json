@@ -4,17 +4,34 @@
     "step": {
       "user": {
         "title": "Connect Amazon Nova Sonic",
-        "description": "Enter one key or separate multiple keys with commas. A random key is selected per conversation. Audio, chat and requested device information go to Amazon through the direct Nova API.",
+        "description": "Audio, text and requested home information are sent to Amazon through the direct Nova API.",
         "data": {
           "api_keys": "Nova API keys",
           "voice": "Voice",
-          "prompt": "Personality and system prompt",
-          "access": "Home Assistant device access"
+          "speed": "Playback speed",
+          "access": "Home Assistant device access",
+          "temperature": "Temperature",
+          "top_p": "Top P",
+          "max_tokens": "Max token count (requested)",
+          "prompt": "System instructions and personality",
+          "speech_prompt": "System speech instructions"
+        },
+        "data_description": {
+          "api_keys": "Enter one key or separate multiple keys with commas. One is selected at random per conversation.",
+          "voice": "Choose the voice for spoken replies and text-to-speech.",
+          "speed": "1× is normal. Home Assistant adjusts playback locally while keeping the voice pitch steady.",
+          "access": "Start with conversation only. Control mode can run exposed scripts and scenes.",
+          "temperature": "Lower values make replies more predictable. Higher values encourage variety. Default 0.70.",
+          "top_p": "Lower values narrow the word choices. Try adjusting this or temperature first. Default 0.90.",
+          "max_tokens": "Requested output limit per reply. Nova may keep its own limit. Lower values also ask for shorter answers. Default 3000.",
+          "prompt": "Describe how Nova should respond, what to remember in this chat and how detailed to be.",
+          "speech_prompt": "Guide tone, pauses or pronunciation. For example, speak calmly and read numbers one digit at a time. This guidance is appended to the system instructions."
         }
       }
     },
     "error": {
-      "invalid": "Enter valid keys separated by commas, without labels."
+      "invalid": "Enter valid keys separated by commas, without labels.",
+      "invalid_number": "Use a finite value in the slider range and a whole number for the token count."
     },
     "abort": {
       "single_instance_allowed": "Amazon Nova Sonic is already configured."
@@ -24,17 +41,44 @@
     "step": {
       "init": {
         "title": "Amazon Nova Sonic",
-        "description": "{count} keys configured. Leave the key field blank to keep them or enter the replacement list. Changes start fresh sessions. Enter one key or separate multiple keys with commas. A random key is selected per conversation. Audio, chat and requested device information go to Amazon through the direct Nova API.",
+        "description": "{count} keys configured. Saving starts fresh conversations.",
         "data": {
-          "api_keys": "Nova API keys",
           "voice": "Voice",
-          "prompt": "Personality and system prompt",
-          "access": "Home Assistant device access"
+          "speed": "Playback speed",
+          "access": "Home Assistant device access",
+          "temperature": "Temperature",
+          "top_p": "Top P",
+          "max_tokens": "Max token count (requested)",
+          "prompt": "System instructions and personality",
+          "speech_prompt": "System speech instructions",
+          "replace_keys": "Replace API keys"
+        },
+        "data_description": {
+          "voice": "Choose the voice for spoken replies and text-to-speech.",
+          "speed": "1× is normal. Home Assistant adjusts playback locally while keeping the voice pitch steady.",
+          "access": "Start with conversation only. Control mode can run exposed scripts and scenes.",
+          "temperature": "Lower values make replies more predictable. Higher values encourage variety. Default 0.70.",
+          "top_p": "Lower values narrow the word choices. Try adjusting this or temperature first. Default 0.90.",
+          "max_tokens": "Requested output limit per reply. Nova may keep its own limit. Lower values also ask for shorter answers. Default 3000.",
+          "prompt": "Describe how Nova should respond, what to remember in this chat and how detailed to be.",
+          "speech_prompt": "Guide tone, pauses or pronunciation. For example, speak calmly and read numbers one digit at a time. This guidance is appended to the system instructions.",
+          "replace_keys": "Leave off to keep your keys. Turn on to enter a replacement list on a separate screen."
+        }
+      },
+      "keys": {
+        "title": "Replace Nova API keys",
+        "description": "Enter the complete list of Nova keys to use. Saving replaces the existing list and applies your other changes.",
+        "data": {
+          "api_keys": "Nova API keys"
+        },
+        "data_description": {
+          "api_keys": "Enter Nova API keys only, separated by commas. Check that your browser has not filled in a password."
         }
       }
     },
     "error": {
-      "invalid": "Enter valid keys separated by commas, without labels."
+      "invalid": "Enter valid keys separated by commas, without labels.",
+      "invalid_number": "Use a finite value in the slider range and a whole number for the token count."
     }
   }
 }

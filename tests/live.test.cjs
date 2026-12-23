@@ -35,7 +35,13 @@ async function panel(t, admin = true, width = 900) {
   await page.evaluate(({admin, schema}) => {
     window.calls = [];
     window.live = document.querySelector("amazon-nova-live");
-    live.panel = {config:{entry_id:"test-entry", voice:"amy"}};
+    const choices = {};
+    for(const {name,selector} of schema){
+      if(name==="voice" || name==="access"){
+        choices[name] = Object.fromEntries(selector.select.options.map(({value,label})=>[value,label]));
+      }
+    }
+    live.panel = {config:{entry_id:"test-entry", voice:"amy", access:"off", choices}};
     live.hass = {
       connection:new EventTarget(), user:{id:"test-user",is_admin:admin},
       async callApi(method, path, data){
@@ -45,17 +51,47 @@ async function panel(t, admin = true, width = 900) {
       }
     };
   }, {admin,schema});
-  await page.click("#settings");
   return page;
 }
 
+test("top bar changes one shared setting after confirmation and starts a new chat", async t => {
+  const p = await panel(t);
+  const id = await p.evaluate(() => live.cid);
+  assert.equal(await p.inputValue("header [name=voice]"), "amy");
+  await p.getByRole("combobox", {name:"Voice", exact:true}).selectOption("florian");
+  assert.match(await p.textContent("#summary"), /Florian/);
+  assert.equal(await p.isVisible("#scopes"), false);
+  assert.equal(await p.evaluate(() => calls.length), 1);
+  await p.click("#save");
+  assert.deepEqual(await p.evaluate(() => calls[1].data), {voice:"florian", reply_language:"auto",
+    speed:1, access:"off", temperature:0.7, top_p:0.9, max_tokens:3000, prompt:"Saved instructions", speech_prompt:""});
+  assert.notEqual(await p.evaluate(() => live.cid), id);
+  assert.equal(await p.inputValue("header [name=voice]"), "florian");
+  assert.equal(await p.locator("#quick span").first().textContent(), "Florian");
+  assert.equal(await p.textContent("#status"), "Ready");
+});
+
+test("mobile top bar fits, saves device access and locks both controls during turns", async t => {
+  const p = await panel(t, true, 320);
+  assert.ok(await p.locator("header").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await p.getByRole("combobox", {name:"Device access", exact:true}).selectOption("read");
+  assert.match(await p.textContent("#summary"), /Read-only/);
+  await p.click("#save");
+  assert.equal(await p.evaluate(() => calls[1].data.access), "read");
+  assert.equal(await p.inputValue("header [name=access]"), "read");
+  await p.evaluate(() => {live.run = async () => {};live.start("hello");});
+  assert.equal(await p.locator("header select:disabled").count(), 2);
+  await p.click("#stop");
+  assert.equal(await p.locator("header select:enabled").count(), 2);
+});
+
 test("admin uses the existing options flow, including empty instructions", async t => {
   const p = await panel(t);
-  assert.equal(await p.inputValue("[name=voice]"), "amy");
+  await p.click("#settings");
+  assert.equal(await p.locator("dialog [name=voice],dialog [name=access]").count(), 0);
   assert.equal(await p.inputValue("[name=prompt]"), "Saved instructions");
   assert.equal(await p.inputValue("[name=speech_prompt]"), "");
   assert.equal(await p.locator("[name=replace_keys],[name=api_keys]").count(), 0);
-  await p.selectOption("[name=voice]", "florian");
   await p.selectOption("[name=reply_language]", "fr");
   await p.fill("[name=temperature]", "0");
   await p.fill("[name=prompt]", "");
@@ -63,9 +99,8 @@ test("admin uses the existing options flow, including empty instructions", async
   const [init, save] = await p.evaluate(() => calls);
   assert.equal(init.data.handler, "test-entry");
   assert.equal(save.path, "config/config_entries/options/flow/flow");
-  assert.deepEqual(save.data, {voice:"florian", reply_language:"fr", speed:1, access:"off",
+  assert.deepEqual(save.data, {voice:"amy", reply_language:"fr", speed:1, access:"off",
     temperature:0, top_p:0.9, max_tokens:3000, prompt:"", speech_prompt:""});
-  assert.match(await p.textContent("#status"), /Florian/);
   assert.equal(await p.isVisible("dialog"), false);
 });
 
@@ -82,8 +117,21 @@ test("cancel and browser-only saves leave shared options unchanged", async t => 
   assert.equal(await p.evaluate(() => live.prefs.silence), 980);
 });
 
+test("failed device access change leaves the current mode and conversation intact", async t => {
+  const p = await panel(t);
+  const id = await p.evaluate(() => live.cid);
+  await p.selectOption("header [name=access]", "control");
+  await p.evaluate(() => {live.h.callApi = async () => ({type:"abort"});});
+  await p.click("#save");
+  assert.match(await p.textContent("#settings-error"), /changed elsewhere/);
+  await p.click("#cancel");
+  assert.equal(await p.inputValue("header [name=access]"), "off");
+  assert.equal(await p.evaluate(() => live.cid), id);
+});
+
 test("failed shared save preserves the current chat and unsaved fields", async t => {
   const p = await panel(t);
+  await p.click("#settings");
   const id = await p.evaluate(() => {
     live.h.callApi = async () => {throw Error("offline");};
     return live.cid;
@@ -101,6 +149,9 @@ test("failed shared save preserves the current chat and unsaved fields", async t
 
 test("mobile non-admin preferences validate and persist per user without admin calls", async t => {
   const p = await panel(t, false, 320);
+  assert.equal(await p.isVisible("#quick"), false);
+  assert.match(await p.textContent("#status"), /Amy/);
+  await p.click("#settings");
   assert.equal(await p.isVisible("#shared-tab"), false);
   assert.ok(await p.locator("#fields").evaluate(el => el.scrollWidth <= el.clientWidth));
   await p.fill("[name=timeout]", "15");
@@ -126,6 +177,7 @@ test("mobile non-admin preferences validate and persist per user without admin c
 
 test("hands-free detection, stream rate, silence and timeout reach Assist", async t => {
   const p = await panel(t, false);
+  await p.click("#settings");
   await p.fill("[name=speech]", "50");
   await p.fill("[name=silence]", "110");
   await p.fill("[name=timeout]", "75");

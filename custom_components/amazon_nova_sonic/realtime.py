@@ -270,7 +270,7 @@ class Live:
                     f"Keep each answer within {limit} output tokens. Finish in complete sentences."
                 )
             parts.append(
-                "You have no device or weather access. Never guess live conditions or forecasts."
+                "You have no Home Assistant tools. Never guess live device states."
                 if self.access == "off"
                 else RULES
             )

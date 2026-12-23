@@ -8,7 +8,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, LEGACY_PROMPT, PROMPT, SPEECH_PROMPT
+from .const import ACCESS_MODES, DOMAIN, LEGACY_PROMPT, PROMPT, SPEECH_PROMPT, VOICES
 from .realtime import Runtime
 
 PLATFORMS = [Platform.CONVERSATION, Platform.STT, Platform.TTS]
@@ -67,6 +67,8 @@ async def async_setup_entry(hass, entry):
         config={
             "entry_id": entry.entry_id,
             "voice": entry.data["voice"],
+            "access": entry.data.get("access", "off"),
+            "choices": {"voice": VOICES, "access": ACCESS_MODES},
             "engines": engines,
         },
     )

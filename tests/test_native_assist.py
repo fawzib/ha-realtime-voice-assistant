@@ -22,7 +22,6 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.hass = Mock(data={}, async_create_task=asyncio.create_task)
         self.hass.config.time_zone = "UTC"
-        self.hass.services.has_service.return_value = False
         self.user = Mock(is_active=True)
         self.hass.auth.async_get_user = AsyncMock(return_value=self.user)
         self.request = conversation.ConversationInput(
@@ -110,6 +109,37 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
             "error", await devices.invoke(event, self.request, self.chat, "control")
         )
         script.async_call.assert_not_called()
+
+    async def test_only_assist_tools_are_advertised_and_executed(self):
+        self.hass.services.has_service.return_value = True
+        script = Mock(
+            parameters=probatio.Schema({probatio.Required("period"): str}),
+            description="Retrieve a forecast",
+            async_call=AsyncMock(return_value=llm.ToolResult(data={"high": 21})),
+        )
+        script.name = "script__local_forecast"
+        script.annotations.read_only = False
+        self.api.tools = [script]
+        _, assist = await self.live.prepare_assist(self.ctx, None)
+        self.assertEqual([t["name"] for t in assist.tools], [script.name])
+        self.assertNotIn("forecast", assist.prompt.lower())
+        event = {
+            "name": script.name,
+            "arguments": '{"period":"daily"}',
+            "call_id": "id",
+        }
+        for access in ("off", "read"):
+            self.assertIn(
+                "error", await devices.invoke(event, self.request, self.chat, access)
+            )
+        script.async_call.assert_not_awaited()
+        result = await devices.invoke(event, self.request, self.chat, "control")
+        self.assertEqual(result, {"success": True, "result": {"high": 21}})
+        self.api.tools = []
+        self.assertIn(
+            "error", await devices.invoke(event, self.request, self.chat, "control")
+        )
+        script.async_call.assert_awaited_once()
 
     async def test_device_change_refreshes_prompt_and_removes_stale_tools(self):
         with patch.object(

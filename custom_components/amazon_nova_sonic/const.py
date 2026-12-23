@@ -40,6 +40,11 @@ SPEECH_PROMPT = (
     "ideas. Read dates, times, temperatures and units naturally, and say the "
     "digits of codes individually."
 )
+ACCESS_MODES = {
+    "control": "Native Assist control, scripts and scenes",
+    "read": "Read-only Assist tools",
+    "off": "Conversation only",
+}
 VOICES = {
     "tiffany": "Tiffany · US English and multilingual",
     "matthew": "Matthew · US English and multilingual",

@@ -1,17 +1,14 @@
-"""Exercise Nova session updates and weather calls without cloud credentials."""
+"""Exercise Nova session updates without cloud credentials."""
 
-import asyncio
 from datetime import datetime
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
-from homeassistant.components import conversation
-from homeassistant.core import Context, State
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import Context
 from homeassistant.helpers import llm
 
-from custom_components.amazon_nova_sonic import async_migrate_entry, devices, realtime
+from custom_components.amazon_nova_sonic import async_migrate_entry, realtime
 from custom_components.amazon_nova_sonic.config_flow import schema
 from custom_components.amazon_nova_sonic.const import (
     DOMAIN,
@@ -117,10 +114,10 @@ class TestPrompts(IsolatedAsyncioTestCase):
             await live.connect(ctx)
         self.ws.close.assert_awaited_once()
         session = self.ws.send_json.await_args.args[0]["session"]
-        for part in ("after", "Custom", "question", "GetWeatherForecast"):
+        for part in ("after", "Custom", "question", "Desk light"):
             self.assertIn(part, session["instructions"])
         self.assertNotIn(SPEECH_PROMPT, session["instructions"])
-        self.assertIn("GetWeatherForecast", [spec["name"] for spec in session["tools"]])
+        self.assertNotIn("tools", session)
 
     def test_playback_is_verbatim(self):
         self.runtime.cfg.update(access="control", prompt="Custom")
@@ -130,84 +127,3 @@ class TestPrompts(IsolatedAsyncioTestCase):
         self.assertIn(SPEECH_PROMPT, live.prompt)
         self.assertIn("verbatim", live.prompt)
         self.assertNotIn("Custom", live.prompt)
-
-
-class TestWeather(IsolatedAsyncioTestCase):
-    def setUp(self):
-        self.hass = Mock(data={}, async_create_task=asyncio.create_task)
-        self.user = Mock(is_active=True)
-        self.hass.auth.async_get_user = AsyncMock(return_value=self.user)
-        self.hass.states.async_all.return_value = [
-            State(
-                "weather.home",
-                "sunny",
-                {"friendly_name": "Home", "temperature_unit": "°C"},
-            )
-        ]
-        self.call = self.hass.services.async_call = AsyncMock(
-            return_value={
-                "weather.home": {
-                    "forecast": [{"datetime": "2026-12-23", "temperature": 12}]
-                }
-            }
-        )
-        self.request = conversation.ConversationInput(
-            text="Weather today?",
-            context=Context(user_id="test"),
-            conversation_id="chat",
-            device_id=None,
-            satellite_id=None,
-            language="en",
-            agent_id="conversation.nova",
-        )
-        api = llm.APIInstance(
-            api=SimpleNamespace(hass=self.hass),
-            api_prompt="",
-            llm_context=self.request.as_llm_context(DOMAIN),
-            tools=[],
-        )
-        self.chat = conversation.ChatLog(self.hass, "chat", llm_api=api)
-        self.enterContext(patch.object(llm, "async_get_api", return_value=api))
-        self.exposed = self.enterContext(
-            patch.object(devices, "async_should_expose", return_value=True)
-        )
-
-    async def forecast(self, access="read", arguments="{}"):
-        event = {"name": "GetWeatherForecast", "call_id": "id", "arguments": arguments}
-        return await devices.invoke(event, self.request, self.chat, access)
-
-    async def test_read_only_daily_forecast(self):
-        result = await self.forecast()
-        self.assertEqual(result["forecast"][0]["temperature"], 12)
-        self.assertEqual(result["units"]["temperature_unit"], "°C")
-        self.call.assert_awaited_once_with(
-            "weather",
-            "get_forecasts",
-            {"type": "daily"},
-            target={"entity_id": "weather.home"},
-            blocking=True,
-            return_response=True,
-            context=self.request.context,
-        )
-
-    async def test_exposure_and_permission_checks(self):
-        self.assertEqual(
-            await devices.allowed_tools(self.hass, self.chat.llm_api, "off"), {}
-        )
-        self.assertIn("error", await self.forecast("off"))
-        self.exposed.return_value = False
-        self.assertIn("error", await self.forecast())
-        self.exposed.return_value = True
-        self.user.permissions.check_entity.return_value = False
-        self.assertIn("error", await self.forecast("control"))
-        self.call.assert_not_awaited()
-
-    async def test_ambiguous_and_unsupported(self):
-        self.hass.states.async_all.return_value.append(
-            State("weather.office", "cloudy")
-        )
-        self.assertIn("error", await self.forecast())
-        self.call.assert_not_awaited()
-        self.call.side_effect = HomeAssistantError("Unsupported forecast")
-        self.assertIn("error", await self.forecast(arguments='{"name":"Home"}'))
-        self.call.assert_awaited_once()

@@ -84,6 +84,20 @@ template.innerHTML = `
 :host{display:block;height:100vh;height:100dvh;overflow:hidden;color:var(--primary-text-color);background:var(--primary-background-color);--accent:#126fce;--muted:var(--secondary-text-color)}
 *{box-sizing:border-box}button,input{font:inherit;color:inherit}button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;background:none;border:none;padding:10px;border-radius:24px;min-height:42px}button:hover{background:var(--secondary-background-color)}button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color)}
 main{height:100%;min-height:0;display:flex;flex-direction:column}header,form,.row{display:flex;align-items:center;gap:8px}header{padding:8px 14px;background:var(--card-background-color);border-bottom:1px solid var(--divider-color)}header{padding-top:max(8px,env(safe-area-inset-top))}header strong{flex:1;font-size:19px}header button{font-size:14px}
+main{container-type:inline-size}
+#quick{display:flex;gap:8px;padding:0;border:0;margin:0;min-width:0}
+#quick label{position:relative;display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;padding:4px 10px;border:1px solid var(--divider-color);border-radius:12px;font-size:12px;line-height:1.35;color:var(--muted)}
+#quick label:hover{background:var(--secondary-background-color)}
+#quick label:focus-within{outline:2px solid var(--primary-color)}
+#quick span{grid-column:1;font-size:14px;color:var(--primary-text-color);font-weight:500}
+#quick ha-icon{grid-area:1/2/3/3;--mdc-icon-size:18px}
+#quick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+#quick:disabled{opacity:.5}#quick:disabled select{cursor:default}
+@container(max-width:620px){
+  header{flex-wrap:wrap}
+  #quick{order:1;width:100%;margin-top:4px}
+  #quick label{flex:1}
+}
 section,footer{width:min(100%,760px);margin:0 auto;padding:16px}section{flex:1;overflow:auto;min-height:0;scrollbar-width:thin}
 #intro{text-align:center;padding-top:clamp(12px,10vh,120px)}#wave{display:flex;align-items:center;justify-content:center;gap:5px;height:86px}i{background:linear-gradient(#46cabe,#3478eb);width:7px;border-radius:5px}
 h2{font-size:26px;letter-spacing:-.6px;margin:16px 0 8px}p{font-size:15px;line-height:1.55;color:var(--muted);max-width:355px;margin:0 auto}
@@ -124,7 +138,12 @@ button:disabled{opacity:.5;cursor:default}
 @media(max-width:400px){header{padding-inline:6px;gap:0}header button{padding-inline:7px}.grid{gap:12px 8px}#fields{padding:14px}#scopes{padding-inline:10px}}
 </style>
 <main>
-<header><ha-menu-button></ha-menu-button><strong>Nova Live</strong><button id="reset"><ha-icon icon="mdi:plus"></ha-icon>New chat</button>
+<header><ha-menu-button></ha-menu-button><strong>Nova Live</strong>
+<fieldset id="quick" hidden aria-label="Shared assistant settings">
+  <label>Voice<span aria-hidden="true"></span><ha-icon icon="mdi:chevron-down"></ha-icon><select name="voice"></select></label>
+  <label>Device access<span aria-hidden="true"></span><ha-icon icon="mdi:chevron-down"></ha-icon><select name="access"></select></label>
+</fieldset>
+<button id="reset"><ha-icon icon="mdi:plus"></ha-icon>New chat</button>
 <button id="settings" aria-label="Nova Live settings" title="Settings" aria-haspopup="dialog"><ha-icon icon="mdi:cog-outline"></ha-icon></button></header>
 <section aria-label="Conversation">
 <div id="intro"><div id="wave" aria-hidden="true"></div><h2>Talk to Nova</h2>
@@ -145,8 +164,8 @@ button:disabled{opacity:.5;cursor:default}
   </div>
   <div id="fields">
     <div id="shared">
-      <h3>Amazon Nova 2.5 Sonic</h3>
-      <p>Changes apply to everyone using this integration and start fresh conversations. Choose a voice that supports the reply language.</p>
+      <h3 id="summary">Amazon Nova 2.5 Sonic</h3>
+      <p>Changes apply to everyone using this integration and start fresh conversations. <span id="voice-note">Choose a voice that supports the reply language.</span></p>
       <p id="loading" role="status">Loading settings…</p>
       <div class="grid" id="assistant-fields"></div>
     </div>
@@ -174,6 +193,11 @@ class NovaLive extends HTMLElement {
     }
     this.cid = crypto.randomUUID();
     this.prefs = preferences();
+    q("#quick").onchange = ({target})=>{
+      const {name, value} = target;
+      target.value = this.config[name];
+      if(this.h?.user?.is_admin && value!==target.value)this.openSettings(name, value);
+    };
     q("#settings").onclick = ()=>this.openSettings();
     q("#close").onclick = q("#cancel").onclick = ()=>this.closeSettings();
     q("dialog").oncancel = e=>{
@@ -251,18 +275,24 @@ class NovaLive extends HTMLElement {
     this.q("dialog").close();
     this.q("#assistant-fields").replaceChildren();
   }
-  async openSettings(){
+  async openSettings(name, value){
     if(!this.h?.user || this.edit || this.turn)return;
     this.micOff();
     const q = this.q;
-    const edit = this.edit = {h:this.h, storageKey:this.storageKey};
+    const change = name && {[name]:value};
+    const edit = this.edit = {h:this.h, storageKey:this.storageKey, change};
     const admin = this.h.user.is_admin;
+    q("#settings-title").textContent = change ? "Change "+sharedLabels[name].toLowerCase()+"?" : "Nova Live settings";
+    q("#summary").textContent = change ? this.config.choices[name][value] : "Amazon Nova 2.5 Sonic";
+    q("#voice-note").hidden = name==="access";
     q("#settings-error").textContent = "";
-    q("#scopes").hidden = !admin;
+    q("#scopes").hidden = !admin || !!change;
     q("#admin-note").hidden = admin;
+    q("#save").disabled = !!change;
     q("#loading").textContent = "Loading settings…";
     q("#loading").hidden = false;
-    this.localControls(this.prefs);
+    if(change)q("#browser-fields").replaceChildren();
+    else this.localControls(this.prefs);
     this.showScope(admin);
     q("dialog").showModal();
     if(!admin)return;
@@ -272,18 +302,22 @@ class NovaLive extends HTMLElement {
       if(this.edit !== edit)return this.cancelOptions(edit);
       if(flow.type !== "form" || flow.step_id !== "init" || !edit.flow)throw Error();
       const container = q("#assistant-fields");
-      for(const [name, label] of Object.entries(sharedLabels)){
-        const field = flow.data_schema.find(field=>field.name===name);
+      const initial = {};
+      for(const [key, label] of Object.entries(sharedLabels)){
+        const field = flow.data_schema.find(field=>field.name===key);
         const value = field.default ?? field.description?.suggested_value ?? "";
-        addControl(container, name, label, value, field.selector);
+        initial[key] = value;
+        if(!change && key!=="voice" && key!=="access")addControl(container, key, label, value, field.selector);
       }
-      edit.initial = readControls(container);
+      edit.initial = initial;
+      q("#save").disabled = false;
       q("#loading").hidden = true;
     }catch{
       if(this.edit !== edit)return;
       this.cancelOptions(edit);
       q("#assistant-fields").replaceChildren();
-      q("#loading").textContent = "Couldn’t load assistant settings. Close and reopen to retry. Browser settings are still available.";
+      q("#loading").textContent = "Couldn’t load assistant settings. Close and reopen to retry."+
+        (change ? "" : " Browser settings are still available.");
     }
   }
   async saveSettings(){
@@ -292,10 +326,10 @@ class NovaLive extends HTMLElement {
     const error = q("#settings-error");
     error.textContent = "";
     const local = readControls(q("#browser-fields"));
-    const shared = readControls(q("#assistant-fields"));
+    const shared = {...edit.initial, ...readControls(q("#assistant-fields")), ...edit.change};
     const changed = edit.initial && Object.keys(shared).some(k=>shared[k]!==edit.initial[k]);
     const timeout = q('[name="timeout"]');
-    timeout.setCustomValidity(local.timeout <= local.duration ? "Allow more time than the recording limit." : "");
+    timeout?.setCustomValidity(local.timeout <= local.duration ? "Allow more time than the recording limit." : "");
     const invalid = q("#preferences :invalid");
     if(invalid){
       this.showScope(q("#shared").contains(invalid));
@@ -319,7 +353,7 @@ class NovaLive extends HTMLElement {
         edit.flow = null;
         edit.initial = shared;
         if(this.edit===edit){
-          this.config = {...this.config, voice:shared.voice};
+          this.panel = {config:{...this.config, voice:shared.voice, access:shared.access}};
           this.newChat();
         }
       }
@@ -357,8 +391,34 @@ class NovaLive extends HTMLElement {
       try{this.prefs = preferences(JSON.parse(localStorage.getItem(key)));}
       catch{this.prefs = preferences();}
     }
-    this.h=h; this.q("ha-menu-button").hass=h;}
-  set panel(p){this.config=p.config; if(!this.turn)this.ready();}
+    const roleChanged = this.h?.user?.is_admin !== h.user?.is_admin;
+    this.h=h; this.q("ha-menu-button").hass=h;
+    if(roleChanged && this.config)this.updateHeader();
+  }
+  set panel({config}){
+    this.config = config;
+    this.updateHeader();
+  }
+  updateHeader(){
+    const config = this.config;
+    const quick = this.q("#quick");
+    quick.hidden = !this.h?.user?.is_admin || !config.choices;
+    if(!quick.hidden){
+      for(const select of quick.elements){
+        const {name} = select;
+        const options = config.choices[name];
+        if(this.choices!==config.choices){
+          select.replaceChildren(...Object.entries(options).map(([value,label])=>new Option(label,value)));
+        }
+        select.value = config[name];
+        select.title = options[select.value];
+        select.parentElement.querySelector("span").textContent = name==="voice" ?
+          select.title.split(" · ")[0] : {control:"Control",read:"Read-only",off:"Off"}[select.value];
+      }
+      this.choices = config.choices;
+    }
+    if(!this.turn)this.ready();
+  }
   connectedCallback(){document.addEventListener("visibilitychange",this.hide);}
   disconnectedCallback(){
     this.closeSettings();
@@ -369,8 +429,10 @@ class NovaLive extends HTMLElement {
   }
   status(s){this.q("#status").textContent=s;}
   ready(){
+    const state = this.mic ? "Listening" : "Ready";
+    if(!this.q("#quick").hidden)return this.status(state);
     const voice=this.config?.voice||"Nova";
-    this.status((this.mic?"Listening":"Ready")+" · "+voice.charAt(0).toUpperCase()+voice.slice(1));
+    this.status(state+" · "+voice.charAt(0).toUpperCase()+voice.slice(1));
   }
   async enable(){
     this.ctx??=new AudioContext({latencyHint:"interactive"});
@@ -391,7 +453,7 @@ class NovaLive extends HTMLElement {
     if(t.unsub){const off=t.unsub;t.unsub=null;Promise.resolve(off()).catch(()=>{});}
   }
   stop(error){
-    this.q("#settings").disabled=false;
+    this.q("#quick").disabled=this.q("#settings").disabled=false;
     const t=this.turn;this.turn=null;
     if(t){
       t.controller.abort();this.release(t);
@@ -404,7 +466,7 @@ class NovaLive extends HTMLElement {
   }
   start(text,sampleRate=16000){
     this.stop();
-    this.q("#settings").disabled=true;
+    this.q("#quick").disabled=this.q("#settings").disabled=true;
     this.q("#intro").hidden=true;this.q("#stop").hidden=false;
     const t=this.turn={controller:new AbortController(),start:performance.now(),times:{},nodes:new Set(),sent:[],input:!text,
       user:this.post("user",text||"Voice message"),reply:this.post("answer",""),info:document.createElement("small"),next:0};
@@ -457,7 +519,7 @@ class NovaLive extends HTMLElement {
   check(t){
     if(t!==this.turn||!t.done||!t.audioEnd||t.nodes.size)return;
     this.turn=null;this.q("#stop").hidden=true;
-    this.q("#settings").disabled=false;
+    this.q("#quick").disabled=this.q("#settings").disabled=false;
     if(t.failure)this.status(t.failure);else this.ready();
   }
   async play(t,url){

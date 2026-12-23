@@ -9,6 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 
 from .const import (
+    ACCESS_MODES,
     DEFAULT_MAX_TOKENS,
     DEFAULT_SPEED,
     DEFAULT_TEMPERATURE,
@@ -80,12 +81,8 @@ def schema(previous):
                 sel.SelectSelectorConfig(
                     mode=sel.SelectSelectorMode.DROPDOWN,
                     options=[
-                        {
-                            "value": "control",
-                            "label": "Native Assist control, scripts and scenes",
-                        },
-                        {"value": "read", "label": "Read-only Assist tools"},
-                        {"value": "off", "label": "Conversation only"},
+                        {"value": key, "label": label}
+                        for key, label in ACCESS_MODES.items()
                     ],
                 )
             ),

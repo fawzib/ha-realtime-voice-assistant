@@ -34,6 +34,10 @@ class TestPanel(IsolatedAsyncioTestCase):
         for content in (b"first", b"first", b"other"):
             await asyncio.to_thread(script.write_bytes, content)
             await nova.async_setup_entry(hass, entry)
+            config = register.await_args.kwargs["config"]
+            self.assertEqual(config["access"], "off")
+            self.assertEqual(config["choices"]["access"]["off"], "Conversation only")
+            self.assertIn(config["voice"], config["choices"]["voice"])
             url = urlsplit(register.await_args.kwargs["module_url"])
             self.assertEqual(url.path, route.url_path)
             self.assertTrue(url.query)

@@ -159,3 +159,7 @@ Try a personality prompt such as “Answer in the language I use. Keep routine r
 [Report a problem](https://github.com/fawzib/ha-amazon-nova-sonic/issues) with the Core version, integration version, client and steps to reproduce. Remove keys, private URLs, device details and transcripts from shared logs.
 
 To uninstall, switch any affected assistants to other engines, remove the integration in **Devices & services**, then uninstall its files through the original installation method and restart Core.
+
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE).

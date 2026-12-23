@@ -19,5 +19,5 @@
   "issue_tracker": "https://github.com/fawzib/ha-amazon-nova-sonic/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1"
+  "version": "0.2"
 }

@@ -1,9 +1,9 @@
 {
-  "title": "Amazon Nova Sonic",
+  "title": "Realtime Voice Assistant",
   "config": {
     "step": {
       "user": {
-        "title": "Connect Amazon Nova Sonic",
+        "title": "Connect Realtime Voice Assistant",
         "description": "Audio, text and requested home information are sent to Amazon through the direct Nova API.",
         "data": {
           "api_keys": "Nova API keys",
@@ -36,7 +36,7 @@
       "invalid_number": "Use a finite value in the slider range and a whole number for the token count."
     },
     "abort": {
-      "single_instance_allowed": "Amazon Nova Sonic is already configured."
+      "single_instance_allowed": "Realtime Voice Assistant is already configured."
     }
   },
   "options": {
@@ -45,7 +45,7 @@
     },
     "step": {
       "init": {
-        "title": "Amazon Nova Sonic",
+        "title": "Realtime Voice Assistant",
         "description": "{count} keys configured. Saving starts fresh conversations.",
         "data": {
           "voice": "Voice",

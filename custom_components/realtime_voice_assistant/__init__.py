@@ -1,4 +1,4 @@
-"""Home Assistant integration for Amazon Nova Sonic."""
+"""Home Assistant integration for Realtime Voice Assistant."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -8,13 +8,14 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.helpers import entity_registry as er
 
-from .const import ACCESS_MODES, DOMAIN, LEGACY_PROMPT, PROMPT, SPEECH_PROMPT, VOICES
+from .const import ACCESS_MODES, DOMAIN, NAME, VOICES
 from .realtime import Runtime
 
 PLATFORMS = [Platform.CONVERSATION, Platform.STT, Platform.TTS]
 
 
 PANEL_FILE = Path(__file__).with_name("live.js")
+PANEL_PATH = DOMAIN.replace("_", "-")
 MODULE = f"/{DOMAIN}/{PANEL_FILE.name}"
 
 
@@ -22,20 +23,6 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(MODULE, str(PANEL_FILE), False)]
     )
-    return True
-
-
-async def async_migrate_entry(hass, entry):
-    """Upgrade the original defaults once, preserving custom instructions."""
-    if entry.version != 1:
-        return False
-    if entry.minor_version < 2:
-        data = dict(entry.data)
-        if data.get("prompt", LEGACY_PROMPT) == LEGACY_PROMPT:
-            data["prompt"] = PROMPT
-        if not data.get("speech_prompt"):
-            data["speech_prompt"] = SPEECH_PROMPT
-        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
     return True
 
 
@@ -57,9 +44,9 @@ async def async_setup_entry(hass, entry):
     }
     await panel_custom.async_register_panel(
         hass,
-        frontend_url_path="nova-live",
-        webcomponent_name="amazon-nova-live",
-        sidebar_title="Nova Live",
+        frontend_url_path=PANEL_PATH,
+        webcomponent_name=PANEL_PATH,
+        sidebar_title=NAME,
         sidebar_icon="mdi:waveform",
         module_url=f"{MODULE}?v={fingerprint}",
         embed_iframe=False,
@@ -81,7 +68,7 @@ async def _reload(hass, entry):
 
 async def async_unload_entry(hass, entry):
     if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        frontend.async_remove_panel(hass, "nova-live")
+        frontend.async_remove_panel(hass, PANEL_PATH)
         await entry.runtime_data.close()
         return True
     return False

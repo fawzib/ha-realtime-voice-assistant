@@ -1,7 +1,8 @@
-"""Direct Amazon Nova 2.5 Sonic settings."""
+"""Realtime Voice Assistant settings."""
 
-DOMAIN = "amazon_nova_sonic"
-NAME = "Amazon Nova Sonic"
+DOMAIN = "realtime_voice_assistant"
+NAME = "Realtime Voice Assistant"
+TURN_OPTION = f"{DOMAIN}_turn"
 DEFAULT_TEMPERATURE = 0.70
 DEFAULT_TOP_P = 0.90
 DEFAULT_MAX_TOKENS = 3000
@@ -24,13 +25,9 @@ LANGUAGE_NAMES = {
 }
 LANGUAGES = list(LANGUAGE_NAMES)
 AUTO_LANGUAGE = "Reply in the user's language."
-LEGACY_PROMPT = (
-    "You are Nova, a warm, practical home assistant. Speak naturally in the "
-    "user's language. Keep everyday answers brief and friendly. Remember "
-    "what was said earlier in this chat and use it to understand follow-ups."
-)
+
 PROMPT = (
-    f"You are Nova, a helpful voice assistant for Home Assistant. {AUTO_LANGUAGE} "
+    f"You are {NAME}, a helpful voice assistant for Home Assistant. {AUTO_LANGUAGE} "
     "Answer routine questions in one or two sentences. "
     "Use this conversation to understand follow-ups. If a request is ambiguous, "
     "ask one short question. Be candid when information is unavailable."

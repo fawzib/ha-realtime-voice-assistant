@@ -10,7 +10,7 @@ before(async () => {
 import json
 import probatio
 from homeassistant.helpers.config_validation import custom_serializer
-from custom_components.amazon_nova_sonic.config_flow import schema
+from custom_components.realtime_voice_assistant.config_flow import schema
 print(json.dumps(probatio.to_field_list(
     schema({"voice":"amy", "prompt":"Saved instructions", "speech_prompt":""}),
     custom_serializer=custom_serializer)))
@@ -23,18 +23,18 @@ async function panel(t, admin = true, width = 900) {
   const page = await browser.newPage({viewport:{width, height:680}});
   t.after(() => page.close());
   page.setDefaultTimeout(3000);
-  await page.route("https://nova.test/**", route => route.fulfill({
+  await page.route("https://realtime.test/**", route => route.fulfill({
     contentType:"text/html",
     body:`<style>body{margin:0;font:16px Arial;--primary-background-color:#f3f5f8;
       --card-background-color:white;--divider-color:#ddd;--secondary-text-color:#555;
       --primary-color:#126fce;--primary-text-color:#15181c}</style>
-      <amazon-nova-live></amazon-nova-live>`
+      <realtime-voice-assistant></realtime-voice-assistant>`
   }));
-  await page.goto("https://nova.test/");
-  await page.addScriptTag({path:"custom_components/amazon_nova_sonic/live.js"});
+  await page.goto("https://realtime.test/");
+  await page.addScriptTag({path:"custom_components/realtime_voice_assistant/live.js"});
   await page.evaluate(({admin, schema}) => {
     window.calls = [];
-    window.live = document.querySelector("amazon-nova-live");
+    window.live = document.querySelector("realtime-voice-assistant");
     const choices = {};
     for(const {name,selector} of schema){
       if(name==="voice" || name==="access"){
@@ -57,6 +57,7 @@ async function panel(t, admin = true, width = 900) {
 test("top bar changes one shared setting after confirmation and starts a new chat", async t => {
   const p = await panel(t);
   const id = await p.evaluate(() => live.cid);
+  assert.equal(await p.textContent("header strong"), "Realtime Voice Assistant");
   assert.equal(await p.inputValue("header [name=voice]"), "amy");
   await p.getByRole("combobox", {name:"Voice", exact:true}).selectOption("florian");
   assert.match(await p.textContent("#summary"), /Florian/);

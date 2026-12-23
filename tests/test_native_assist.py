@@ -14,8 +14,8 @@ from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import chat_session, llm
 
-from custom_components.amazon_nova_sonic import devices, realtime
-from custom_components.amazon_nova_sonic.const import DOMAIN
+from custom_components.realtime_voice_assistant import devices, realtime
+from custom_components.realtime_voice_assistant.const import DOMAIN, TURN_OPTION
 
 
 class TestNativeAssist(IsolatedAsyncioTestCase):
@@ -31,7 +31,7 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
             device_id="kitchen",
             satellite_id=None,
             language="en",
-            agent_id="conversation.nova",
+            agent_id="conversation.realtime_voice_assistant",
         )
         self.ctx = self.request.as_llm_context(DOMAIN)
         self.api = llm.APIInstance(
@@ -61,7 +61,7 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
         self.enterContext(chat_session.current_session.set(session))
         self.live = self.runtime.live()
         self.enterContext(realtime.TURN.set((self.live, "nonce")))
-        self.result = Mock(options={"nova_turn": "nonce"})
+        self.result = Mock(options={TURN_OPTION: "nonce"})
         self.hass.data[realtime.tts.DATA_TTS_MANAGER] = SimpleNamespace(
             token_to_stream={"one": self.result}
         )
@@ -165,9 +165,9 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
         self.assertNotIn("Desk lamp", session["instructions"])
 
     def test_mismatched_run_and_chat_owner(self):
-        self.result.options["nova_turn"] = "other"
+        self.result.options[TURN_OPTION] = "other"
         self.assertIsNone(self.runtime.voice_context(self.live, "en"))
-        self.result.options["nova_turn"] = "nonce"
+        self.result.options[TURN_OPTION] = "nonce"
         chat_session.current_session.get().user_id = "bob"
         with self.assertRaises(HomeAssistantError):
             self.runtime.voice_context(self.live, "en")

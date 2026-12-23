@@ -1,6 +1,6 @@
 {
-  "domain": "amazon_nova_sonic",
-  "name": "Amazon Nova Sonic",
+  "domain": "realtime_voice_assistant",
+  "name": "Realtime Voice Assistant",
   "codeowners": ["@fawzib"],
   "config_flow": true,
   "dependencies": [
@@ -13,11 +13,11 @@
     "stt",
     "tts"
   ],
-  "documentation": "https://github.com/fawzib/ha-amazon-nova-sonic#readme",
+  "documentation": "https://github.com/fawzib/ha-realtime-voice-assistant#readme",
   "integration_type": "service",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/fawzib/ha-amazon-nova-sonic/issues",
+  "issue_tracker": "https://github.com/fawzib/ha-realtime-voice-assistant/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3"
+  "version": "0.4"
 }

@@ -1,12 +1,12 @@
-"""Validate Nova Live's shared settings using the integration options flow."""
+"""Validate Realtime Voice Assistant's shared settings using the integration options flow."""
 
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import Mock
 
-from custom_components.amazon_nova_sonic.config_flow import Options
-from custom_components.amazon_nova_sonic.const import AUTO_LANGUAGE
-from custom_components.amazon_nova_sonic.realtime import Live
+from custom_components.realtime_voice_assistant.config_flow import Options
+from custom_components.realtime_voice_assistant.const import AUTO_LANGUAGE
+from custom_components.realtime_voice_assistant.realtime import Live
 
 
 class TestSettings(IsolatedAsyncioTestCase):

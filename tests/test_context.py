@@ -1,18 +1,16 @@
 """Exercise Nova session updates without cloud credentials."""
 
 from datetime import datetime
-from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import Context
 from homeassistant.helpers import llm
 
-from custom_components.amazon_nova_sonic import async_migrate_entry, realtime
-from custom_components.amazon_nova_sonic.config_flow import schema
-from custom_components.amazon_nova_sonic.const import (
+from custom_components.realtime_voice_assistant import realtime
+from custom_components.realtime_voice_assistant.config_flow import schema
+from custom_components.realtime_voice_assistant.const import (
     DOMAIN,
-    LEGACY_PROMPT,
     PROMPT,
     SPEECH_PROMPT,
 )
@@ -27,29 +25,13 @@ class TestPrompts(IsolatedAsyncioTestCase):
         self.ws = AsyncMock(closed=False)
         self.runtime.client.ws_connect = AsyncMock(return_value=self.ws)
 
-    async def test_defaults_and_migration(self):
+    async def test_defaults(self):
+        self.assertIn("You are Realtime Voice Assistant,", PROMPT)
         for previous in ({}, {"voice": "amy"}):
             fields = {key.schema: key for key in schema(previous).schema}
             self.assertEqual(fields["prompt"].description["suggested_value"], PROMPT)
             self.assertEqual(
                 fields["speech_prompt"].description["suggested_value"], SPEECH_PROMPT
-            )
-        for system, speech, expected in [
-            (LEGACY_PROMPT, "", (PROMPT, SPEECH_PROMPT)),
-            ("Custom", "Calm", ("Custom", "Calm")),
-            ("", "Calm", ("", "Calm")),
-        ]:
-            hass = Mock()
-            entry = SimpleNamespace(
-                version=1,
-                minor_version=1,
-                data={"prompt": system, "speech_prompt": speech},
-            )
-            self.assertTrue(await async_migrate_entry(hass, entry))
-            saved = hass.config_entries.async_update_entry.call_args.kwargs
-            self.assertEqual(saved["minor_version"], 2)
-            self.assertEqual(
-                (saved["data"]["prompt"], saved["data"]["speech_prompt"]), expected
             )
 
     async def test_clock_refreshes_across_midnight(self):

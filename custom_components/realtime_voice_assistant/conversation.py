@@ -1,4 +1,4 @@
-"""Nova Assistant and Home Assistant's chat log."""
+"""Realtime Voice Assistant and Home Assistant's chat log."""
 
 import logging
 from contextlib import aclosing
@@ -15,12 +15,12 @@ LOG = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    agent = NovaAgent(entry)
+    agent = RealtimeVoiceAgent(entry)
     entry.runtime_data.agent = agent
     async_add_entities([agent])
 
 
-class NovaAgent(conversation.ConversationEntity):
+class RealtimeVoiceAgent(conversation.ConversationEntity):
     _attr_name = NAME
     _attr_should_poll = False
     _attr_supports_streaming = True
@@ -62,8 +62,8 @@ class NovaAgent(conversation.ConversationEntity):
         except conversation.ConverseError as err:
             return err.as_conversation_result()
         except Exception as err:
-            LOG.warning("Nova conversation failed (%s)", type(err).__name__)
+            LOG.warning("Conversation failed (%s)", type(err).__name__)
             raise HomeAssistantError(
-                "Nova could not complete this turn. Check the integration log."
+                f"{NAME} could not complete this turn. Check the integration log."
             ) from None
         return conversation.async_get_result_from_chat_log(user_input, chat_log)

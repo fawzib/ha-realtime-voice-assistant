@@ -1,4 +1,4 @@
-// Nova Live uses the signed-in user's normal Assist pipeline and TTS URL.
+// Realtime Voice Assistant uses the signed-in user's normal Assist pipeline and TTS URL.
 const optionsPath = "config/config_entries/options/flow";
 const sharedLabels = {
   voice: "Voice",
@@ -93,7 +93,7 @@ main{container-type:inline-size}
 #quick ha-icon{grid-area:1/2/3/3;--mdc-icon-size:18px}
 #quick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
 #quick:disabled{opacity:.5}#quick:disabled select{cursor:default}
-@container(max-width:620px){
+@container(max-width:760px){
   header{flex-wrap:wrap}
   #quick{order:1;width:100%;margin-top:4px}
   #quick label{flex:1}
@@ -135,27 +135,28 @@ dialog .wide,.toggle{grid-column:1/-1}
 button:disabled{opacity:.5;cursor:default}
 #settings-error{color:var(--error-color);padding:0 20px}
 #settings-error:empty{display:none}
+@container(max-width:480px){header strong{font-size:16px;text-wrap:balance}#reset{font-size:0;gap:0}}
 @media(max-width:400px){header{padding-inline:6px;gap:0}header button{padding-inline:7px}.grid{gap:12px 8px}#fields{padding:14px}#scopes{padding-inline:10px}}
 </style>
 <main>
-<header><ha-menu-button></ha-menu-button><strong>Nova Live</strong>
+<header><ha-menu-button></ha-menu-button><strong>Realtime Voice Assistant</strong>
 <fieldset id="quick" hidden aria-label="Shared assistant settings">
   <label>Voice<span aria-hidden="true"></span><ha-icon icon="mdi:chevron-down"></ha-icon><select name="voice"></select></label>
   <label>Device access<span aria-hidden="true"></span><ha-icon icon="mdi:chevron-down"></ha-icon><select name="access"></select></label>
 </fieldset>
-<button id="reset"><ha-icon icon="mdi:plus"></ha-icon>New chat</button>
-<button id="settings" aria-label="Nova Live settings" title="Settings" aria-haspopup="dialog"><ha-icon icon="mdi:cog-outline"></ha-icon></button></header>
+<button id="reset" aria-label="New chat" title="New chat"><ha-icon icon="mdi:plus"></ha-icon>New chat</button>
+<button id="settings" aria-label="Realtime Voice Assistant settings" title="Settings" aria-haspopup="dialog"><ha-icon icon="mdi:cog-outline"></ha-icon></button></header>
 <section aria-label="Conversation">
-<div id="intro"><div id="wave" aria-hidden="true"></div><h2>Talk to Nova</h2>
+<div id="intro"><div id="wave" aria-hidden="true"></div><h2>How can I help?</h2>
 <p>Type a message or turn on hands-free mode. Speak over a reply to interrupt it. Headphones help prevent echo.</p></div>
 </section>
 <footer>
 <div class="row"><button id="mic" aria-pressed="false"><ha-icon icon="mdi:microphone"></ha-icon><span>Hands-free</span></button><span role="status" id="status">Ready</span><button id="stop" hidden><ha-icon icon="mdi:stop-circle-outline"></ha-icon>Stop</button></div>
-<form><button id="upload" type="button" title="Send recorded audio to Assist" aria-label="Send recorded audio to Assist"><ha-icon icon="mdi:paperclip"></ha-icon></button><input hidden type="file" id="file" accept="audio/*"><input id="text" autocomplete="off" aria-label="Message" placeholder="Ask Nova"><button id="send" aria-label="Send"><ha-icon icon="mdi:arrow-up"></ha-icon></button></form>
+<form><button id="upload" type="button" title="Send recorded audio to Assist" aria-label="Send recorded audio to Assist"><ha-icon icon="mdi:paperclip"></ha-icon></button><input hidden type="file" id="file" accept="audio/*"><input id="text" autocomplete="off" aria-label="Message" placeholder="Type a message"><button id="send" aria-label="Send"><ha-icon icon="mdi:arrow-up"></ha-icon></button></form>
 </footer></main>
 <dialog aria-labelledby="settings-title">
 <form id="preferences" novalidate>
-  <div class="settings-title"><h2 id="settings-title">Nova Live settings</h2>
+  <div class="settings-title"><h2 id="settings-title">Realtime Voice Assistant settings</h2>
     <button id="close" type="button" aria-label="Close settings"><ha-icon icon="mdi:close"></ha-icon></button>
   </div>
   <div id="scopes">
@@ -183,7 +184,7 @@ button:disabled{opacity:.5;cursor:default}
 </dialog>
 `;
 
-class NovaLive extends HTMLElement {
+class RealtimeVoiceAssistant extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:"open"}).append(template.content.cloneNode(true));
@@ -282,7 +283,7 @@ class NovaLive extends HTMLElement {
     const change = name && {[name]:value};
     const edit = this.edit = {h:this.h, storageKey:this.storageKey, change};
     const admin = this.h.user.is_admin;
-    q("#settings-title").textContent = change ? "Change "+sharedLabels[name].toLowerCase()+"?" : "Nova Live settings";
+    q("#settings-title").textContent = change ? "Change "+sharedLabels[name].toLowerCase()+"?" : "Realtime Voice Assistant settings";
     q("#summary").textContent = change ? this.config.choices[name][value] : "Amazon Nova 2.5 Sonic";
     q("#voice-note").hidden = name==="access";
     q("#settings-error").textContent = "";
@@ -383,7 +384,7 @@ class NovaLive extends HTMLElement {
       this.h?.connection.removeEventListener("disconnected",this.lost);
       h.connection.addEventListener("disconnected",this.lost);
     }
-    const key = h.user && "nova-live.preferences."+h.user.id;
+    const key = h.user && "realtime-voice-assistant.preferences."+h.user.id;
     if(this.storageKey!==key){
       this.micOff();
       this.closeSettings();
@@ -431,7 +432,8 @@ class NovaLive extends HTMLElement {
   ready(){
     const state = this.mic ? "Listening" : "Ready";
     if(!this.q("#quick").hidden)return this.status(state);
-    const voice=this.config?.voice||"Nova";
+    const voice=this.config?.voice;
+    if(!voice)return this.status(state);
     this.status(state+" · "+voice.charAt(0).toUpperCase()+voice.slice(1));
   }
   async enable(){
@@ -480,7 +482,7 @@ class NovaLive extends HTMLElement {
     const {pipelines}=await this.h.callWS({type:"assist_pipeline/pipeline/list"});
     const engines=this.config.engines;
     const p=pipelines.find(p=>["conversation","stt","tts"].every(k=>engines[k] && p[k+"_engine"]===engines[k]));
-    if(!p)throw Error("Choose Nova for all three Assist engines");
+    if(!p)throw Error("Choose Realtime Voice Assistant for all three Assist engines");
     if(t!==this.turn)return;
     t.unsub=await this.h.connection.subscribeMessage(e=>{
       if(t!==this.turn)return;
@@ -631,4 +633,4 @@ class NovaLive extends HTMLElement {
     m.hot=0;m.quiet=0;m.pre=[];
   }
 }
-if(!customElements.get("amazon-nova-live"))customElements.define("amazon-nova-live",NovaLive);
+if(!customElements.get("realtime-voice-assistant"))customElements.define("realtime-voice-assistant",RealtimeVoiceAssistant);

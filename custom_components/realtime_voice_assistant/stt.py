@@ -8,10 +8,10 @@ from .const import LANGUAGES, NAME
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([NovaMicrophone(entry)])
+    async_add_entities([RealtimeMicrophone(entry)])
 
 
-class NovaMicrophone(stt.SpeechToTextEntity):
+class RealtimeMicrophone(stt.SpeechToTextEntity):
     _attr_name = NAME
     supported_languages = LANGUAGES
     supported_formats = [stt.AudioFormats.WAV]
@@ -30,6 +30,6 @@ class NovaMicrophone(stt.SpeechToTextEntity):
             return stt.SpeechResult(text, stt.SpeechResultState.SUCCESS)
         except Exception as err:
             logging.getLogger(__name__).warning(
-                "Nova transcription failed (%s)", type(err).__name__
+                "Transcription failed (%s)", type(err).__name__
             )
             return stt.SpeechResult(None, stt.SpeechResultState.ERROR)

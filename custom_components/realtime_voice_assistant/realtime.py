@@ -31,6 +31,7 @@ from .const import (
     MIN_SPEED,
     PROMPT,
     SPEECH_PROMPT,
+    TURN_OPTION,
     reply_instruction,
 )
 from .devices import RULES, AssistData, describe_assist
@@ -39,10 +40,10 @@ LOG = logging.getLogger(__name__)
 ORIGIN = "https://api.nova.amazon.com"
 URL = "wss://api.nova.amazon.com/v1/realtime?model=nova2.5sonic"
 SILENCE = bytes(4800)
-PENDING = ContextVar("amazon_nova_sonic_pending", default=None)
+PENDING = ContextVar(f"{DOMAIN}_pending", default=None)
 
 
-TURN = ContextVar("amazon_nova_sonic_turn", default=None)
+TURN = ContextVar(TURN_OPTION, default=None)
 HEADER = struct.pack(
     "<4sI4s4sIHHIIHH4sI",
     b"RIFF",
@@ -159,7 +160,7 @@ class Output:
                 return
             except OSError:
                 LOG.warning(
-                    "Could not start FFmpeg for Nova playback, using normal speed"
+                    "Could not start FFmpeg for voice playback, using normal speed"
                 )
         async for chunk in raw:
             yield chunk
@@ -228,7 +229,7 @@ async def receive(ws):
             "Nova error code %s",
             code[:48] if code.replace("_", "").isalnum() else "unknown",
         )
-        raise RuntimeError("nova_error")
+        raise RuntimeError("provider_error")
     return data
 
 
@@ -484,7 +485,7 @@ class Live:
                                 if self.interrupted:
                                     self.interrupted[2] = target
                         except Exception as err:
-                            LOG.warning("Nova tool failed (%s)", type(err).__name__)
+                            LOG.warning("Assist tool failed (%s)", type(err).__name__)
                             value = {
                                 "error": "Action failed. Do not claim it succeeded."
                             }
@@ -572,7 +573,7 @@ class Runtime:
             for run in runs.values():
                 processor = getattr(run, "_processor", None)
                 audio = getattr(processor, "response_audio", None)
-                if getattr(audio, "options", {}).get("nova_turn") != turn[1]:
+                if getattr(audio, "options", {}).get(TURN_OPTION) != turn[1]:
                     continue
                 agent = getattr(processor, "intent_agent", None)
                 if not agent or agent.id != self.agent.entity_id:
@@ -613,7 +614,7 @@ class Runtime:
         def finished(task):
             self.tasks.discard(task)
             if not task.cancelled() and (err := task.exception()):
-                LOG.warning("Nova voice turn ended (%s)", type(err).__name__)
+                LOG.warning("Voice turn ended (%s)", type(err).__name__)
 
         pending.task = asyncio.create_task(listen_task())
         self.tasks.add(pending.task)
@@ -643,7 +644,7 @@ class Runtime:
             # let the regular streaming TTS entity consume the same PCM.
             manager = self.hass.data.get(getattr(tts, "DATA_TTS_MANAGER", None))
             for candidate in getattr(manager, "token_to_stream", {}).values():
-                if candidate.options.get("nova_turn") == nonce and hasattr(
+                if candidate.options.get(TURN_OPTION) == nonce and hasattr(
                     candidate, "async_set_audio_stream"
                 ):
                     result = candidate
@@ -689,7 +690,7 @@ class Runtime:
             await asyncio.gather(task, return_exceptions=True)
 
     async def playback(self, request):
-        out = self.outputs.pop(request.options.get("nova_turn"), None)
+        out = self.outputs.pop(request.options.get(TURN_OPTION), None)
         if out:
             yield HEADER
             async for chunk in out.frames():

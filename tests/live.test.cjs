@@ -19,22 +19,22 @@ print(json.dumps(probatio.to_field_list(
 });
 after(async () => browser?.close());
 
-async function panel(t, admin = true, width = 900) {
+async function panel(t, admin = true, width = 900, origin = "https://realtime.test") {
   const page = await browser.newPage({viewport:{width, height:680}});
   t.after(() => page.close());
   page.setDefaultTimeout(3000);
-  await page.route("https://realtime.test/**", route => route.fulfill({
+  await page.route(origin+"/**", route => route.fulfill({
     contentType:"text/html",
     body:`<style>body{margin:0;font:16px Arial;--primary-background-color:#f3f5f8;
       --card-background-color:white;--divider-color:#ddd;--secondary-text-color:#555;
-      --primary-color:#126fce;--primary-text-color:#15181c}</style>
-      <realtime-voice-assistant></realtime-voice-assistant>`
+      --primary-color:#126fce;--primary-text-color:#15181c}</style><body></body>`
   }));
-  await page.goto("https://realtime.test/");
+  await page.goto(origin+"/");
   await page.addScriptTag({path:"custom_components/realtime_voice_assistant/live.js"});
   await page.evaluate(({admin, schema}) => {
     window.calls = [];
-    window.live = document.querySelector("realtime-voice-assistant");
+    window.live = document.createElement("realtime-voice-assistant");
+    document.body.append(live);
     const choices = {};
     for(const {name,selector} of schema){
       if(name==="voice" || name==="access"){
@@ -54,8 +54,38 @@ async function panel(t, admin = true, width = 900) {
   return page;
 }
 
+test("local HTTP renders the panel, sends typed input and starts fresh chats", async t => {
+  const p = await panel(t, true, 390, "http://homeassistant.local:8123");
+  assert.equal(await p.evaluate(() => window.isSecureContext), false);
+  assert.equal(await p.textContent("#status"), "Ready");
+  assert.equal(await p.isDisabled("#mic"), true);
+  assert.match(await p.textContent("#intro"), /HTTPS/);
+  const id = await p.evaluate(() => {
+    live.enable = async () => {};
+    live.config.engines = {conversation:"c",stt:"s",tts:"t"};
+    live.h.callWS = async () => ({pipelines:[{
+      id:"p",conversation_engine:"c",stt_engine:"s",tts_engine:"t"
+    }]});
+    live.h.connection.subscribeMessage = async (_,data) => {calls.push(data);return ()=>{};};
+    return live.cid;
+  });
+  assert.ok(id);
+  await p.fill("#text", "hello");
+  await p.press("#text", "Enter");
+  const request = await p.evaluate(() => calls[0]);
+  assert.equal(request.input.text, "hello");
+  assert.equal(request.conversation_id, id);
+  await p.click("#reset");
+  const next = await p.evaluate(() => live.cid);
+  assert.ok(next);
+  assert.notEqual(next, id);
+  assert.equal(await p.textContent("#status"), "Ready");
+  assert.equal(await p.locator("article").count(), 0);
+});
+
 test("top bar changes one shared setting after confirmation and starts a new chat", async t => {
   const p = await panel(t);
+  assert.equal(await p.isEnabled("#mic"), true);
   const id = await p.evaluate(() => live.cid);
   assert.equal(await p.textContent("header strong"), "Realtime Voice Assistant");
   assert.equal(await p.inputValue("header [name=voice]"), "amy");

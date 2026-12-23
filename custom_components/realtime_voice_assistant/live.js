@@ -184,6 +184,13 @@ button:disabled{opacity:.5;cursor:default}
 </dialog>
 `;
 
+function newConversationId() {
+  // Assist accepts opaque IDs. LAN HTTP exposes getRandomValues but not randomUUID.
+  if(crypto.randomUUID)return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
 class RealtimeVoiceAssistant extends HTMLElement {
   constructor() {
     super();
@@ -192,7 +199,12 @@ class RealtimeVoiceAssistant extends HTMLElement {
     for(const height of [13,28,46,24,58,81,39,63,32,50,24,13]){
       const bar=document.createElement("i"); bar.style.height=height+"px"; q("#wave").append(bar);
     }
-    this.cid = crypto.randomUUID();
+    this.cid = newConversationId();
+    if(!window.isSecureContext){
+      q("#mic").disabled = true;
+      q("#mic").title = "Hands-free requires HTTPS";
+      q("#intro p").textContent = "Type a message or attach a recording. For hands-free voice, open Home Assistant over HTTPS.";
+    }
     this.prefs = preferences();
     q("#quick").onchange = ({target})=>{
       const {name, value} = target;
@@ -244,7 +256,7 @@ class RealtimeVoiceAssistant extends HTMLElement {
     this.hide=()=>{if(document.hidden)this.micOff();};
   }
   newChat(){
-    this.micOff();this.stop();this.cid=crypto.randomUUID();
+    this.micOff();this.stop();this.cid=newConversationId();
     this.shadowRoot.querySelectorAll("article").forEach(a=>a.remove());
     this.q("#intro").hidden=false; this.ready();
   }

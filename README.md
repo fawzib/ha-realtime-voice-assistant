@@ -150,6 +150,7 @@ Try a personality prompt such as “Answer in the language I use. Keep routine r
 | Symptom | Check |
 | --- | --- |
 | Add integration cannot find Realtime Voice Assistant | Install the files first, restart Core and check the folder path for accidental nesting. |
+| Blank panel on a local HTTP address | Update to v0.4.1 or newer, restart Core and reload the page. Typed chat and recording uploads work over local HTTP. Open Home Assistant over HTTPS for hands-free microphone access. |
 | Unable to load custom panel | After a Core restart, reload Realtime Voice Assistant. If a reverse proxy caches a 404, clear that asset's cache or wait for it to expire. The panel now uses a fixed `/realtime_voice_assistant/live.js` path with a query string based on file contents. |
 | Realtime Voice Assistant cannot find an assistant | Save one assistant with Realtime Voice Assistant selected for all three engines, then reload the page. |
 | Replies appear without speech | Use Realtime Voice Assistant or the Assist microphone. Check browser audio permissions and the output device. |

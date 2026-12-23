@@ -107,6 +107,8 @@ article{margin:0 0 18px;max-width:91%;width:fit-content;line-height:1.55;white-s
 small{display:block;font-size:12px;color:var(--muted);white-space:normal;font-variant-numeric:tabular-nums;margin-top:8px}
 footer{flex:none;padding-bottom:max(18px,env(safe-area-inset-bottom))}.row{margin:0 0 12px;flex-wrap:wrap}
 #status{font-size:14px;flex:1;color:var(--muted);min-width:82px}
+#mic-warning{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--warning-color,#ff9800) 12%,var(--card-background-color));font-size:14px;line-height:1.45}
+#mic-warning ha-icon{flex:none;color:var(--warning-color,#ff9800)}
 #mic{background:var(--card-background-color);border:1px solid var(--divider-color);font-size:14px;padding:9px 15px}#mic[aria-pressed=true]{background:#08786c;color:white}
 form{padding:6px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:28px}input{min-width:0;flex:1;font-size:16px;border:0;background:none;padding:8px}#send{background:var(--accent);color:white}#stop{color:var(--error-color)}
 [hidden]{display:none!important}ha-icon{--mdc-icon-size:21px}
@@ -151,6 +153,10 @@ button:disabled{opacity:.5;cursor:default}
 <p>Type a message or turn on hands-free mode. Speak over a reply to interrupt it. Headphones help prevent echo.</p></div>
 </section>
 <footer>
+<div id="mic-warning" role="note" hidden>
+  <ha-icon icon="mdi:microphone-off-outline" aria-hidden="true"></ha-icon>
+  <span><strong>Hands-free is disabled.</strong> Your browser blocks microphone access on unsecured connections. Open Home Assistant over HTTPS.</span>
+</div>
 <div class="row"><button id="mic" aria-pressed="false"><ha-icon icon="mdi:microphone"></ha-icon><span>Hands-free</span></button><span role="status" id="status">Ready</span><button id="stop" hidden><ha-icon icon="mdi:stop-circle-outline"></ha-icon>Stop</button></div>
 <form><button id="upload" type="button" title="Send recorded audio to Assist" aria-label="Send recorded audio to Assist"><ha-icon icon="mdi:paperclip"></ha-icon></button><input hidden type="file" id="file" accept="audio/*"><input id="text" autocomplete="off" aria-label="Message" placeholder="Type a message"><button id="send" aria-label="Send"><ha-icon icon="mdi:arrow-up"></ha-icon></button></form>
 </footer></main>
@@ -201,9 +207,10 @@ class RealtimeVoiceAssistant extends HTMLElement {
     }
     this.cid = newConversationId();
     if(!window.isSecureContext){
+      q("#mic-warning").hidden = false;
       q("#mic").disabled = true;
-      q("#mic").title = "Hands-free requires HTTPS";
-      q("#intro p").textContent = "Type a message or attach a recording. For hands-free voice, open Home Assistant over HTTPS.";
+      q("#mic").setAttribute("aria-describedby", "mic-warning");
+      q("#intro p").textContent = "Type a message or attach a recording.";
     }
     this.prefs = preferences();
     q("#quick").onchange = ({target})=>{

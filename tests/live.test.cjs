@@ -59,7 +59,11 @@ test("local HTTP renders the panel, sends typed input and starts fresh chats", a
   assert.equal(await p.evaluate(() => window.isSecureContext), false);
   assert.equal(await p.textContent("#status"), "Ready");
   assert.equal(await p.isDisabled("#mic"), true);
-  assert.match(await p.textContent("#intro"), /HTTPS/);
+  const warning = p.getByRole("note");
+  assert.equal(await warning.isVisible(), true);
+  assert.equal(await p.getAttribute("#mic", "aria-describedby"), await warning.getAttribute("id"));
+  assert.match(await warning.textContent(), /Hands-free is disabled.*microphone access.*unsecured.*HTTPS/s);
+  assert.match(await p.textContent("#intro"), /attach a recording/);
   const id = await p.evaluate(() => {
     live.enable = async () => {};
     live.config.engines = {conversation:"c",stt:"s",tts:"t"};
@@ -75,6 +79,9 @@ test("local HTTP renders the panel, sends typed input and starts fresh chats", a
   const request = await p.evaluate(() => calls[0]);
   assert.equal(request.input.text, "hello");
   assert.equal(request.conversation_id, id);
+  assert.equal(await p.isVisible("#intro"), false);
+  assert.equal(await warning.isVisible(), true);
+  assert.ok(await p.locator("footer").evaluate(el => el.scrollWidth <= el.clientWidth));
   await p.click("#reset");
   const next = await p.evaluate(() => live.cid);
   assert.ok(next);
@@ -86,6 +93,8 @@ test("local HTTP renders the panel, sends typed input and starts fresh chats", a
 test("top bar changes one shared setting after confirmation and starts a new chat", async t => {
   const p = await panel(t);
   assert.equal(await p.isEnabled("#mic"), true);
+  assert.equal(await p.isVisible("#mic-warning"), false);
+  assert.equal(await p.getAttribute("#mic", "aria-describedby"), null);
   const id = await p.evaluate(() => live.cid);
   assert.equal(await p.textContent("header strong"), "Realtime Voice Assistant");
   assert.equal(await p.inputValue("header [name=voice]"), "amy");

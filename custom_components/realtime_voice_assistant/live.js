@@ -259,11 +259,11 @@ class RealtimeVoiceAssistant extends HTMLElement {
         this.endInput(t);
       }catch{this.status("Unable to read that recording");}
     };
-    this.lost=()=>{this.micOff();if(this.turn)this.stop("Connection lost. Check device state before retrying.");};
+    this.lost=()=>{this.chat=null;this.micOff();if(this.turn)this.stop("Connection lost. Check device state before retrying.");};
     this.hide=()=>{if(document.hidden)this.micOff();};
   }
   newChat(){
-    this.micOff();this.stop();this.cid=newConversationId();
+    this.micOff();this.stop();this.releaseChat();this.cid=newConversationId();
     this.shadowRoot.querySelectorAll("article").forEach(a=>a.remove());
     this.q("#intro").hidden=false; this.ready();
   }
@@ -400,6 +400,7 @@ class RealtimeVoiceAssistant extends HTMLElement {
   set narrow(n){this.q("ha-menu-button").narrow=n;}
   set hass(h){
     if(this.h?.connection!==h.connection){
+      this.releaseChat();
       this.h?.connection.removeEventListener("disconnected",this.lost);
       h.connection.addEventListener("disconnected",this.lost);
     }
@@ -442,6 +443,7 @@ class RealtimeVoiceAssistant extends HTMLElement {
   connectedCallback(){document.addEventListener("visibilitychange",this.hide);}
   disconnectedCallback(){
     this.closeSettings();
+    this.releaseChat();
     document.removeEventListener("visibilitychange",this.hide);
     this.h?.connection.removeEventListener("disconnected",this.lost);
     this.h=null;
@@ -472,6 +474,24 @@ class RealtimeVoiceAssistant extends HTMLElement {
   }
   release(t){
     if(t.unsub){const off=t.unsub;t.unsub=null;Promise.resolve(off()).catch(()=>{});}
+  }
+  releaseChat(){
+    if(this.chat)this.release(this.chat);
+    this.chat=null;
+  }
+  async holdChat(){
+    if(this.chat?.id===this.cid)return;
+    this.releaseChat();
+    const chat=this.chat={id:this.cid};
+    try{
+      chat.unsub=await this.h.connection.subscribeMessage(()=>{},{
+        type:"realtime_voice_assistant/hold_chat",entry_id:this.config.entry_id,conversation_id:chat.id
+      },{resubscribe:false,preCheck:()=>this.chat===chat});
+      if(this.chat!==chat)this.release(chat);
+    }catch{
+      // The pipeline can still finish with Core's normal session timeout.
+      if(this.chat===chat)this.chat=null;
+    }
   }
   stop(error){
     this.q("#quick").disabled=this.q("#settings").disabled=false;
@@ -513,6 +533,7 @@ class RealtimeVoiceAssistant extends HTMLElement {
   event(t,type,d){
     if(type==="run-start"){
       if(d.conversation_id)this.cid=d.conversation_id;
+      this.holdChat();
       t.id=d.runner_data.stt_binary_handler_id;
       if(t.id!=null)for(const chunk of t.sent)this.send(t,chunk);
       t.sent=[];

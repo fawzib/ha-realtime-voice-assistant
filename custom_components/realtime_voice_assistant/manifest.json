@@ -11,7 +11,8 @@
     "llm",
     "panel_custom",
     "stt",
-    "tts"
+    "tts",
+    "websocket_api"
   ],
   "documentation": "https://github.com/fawzib/ha-realtime-voice-assistant#readme",
   "integration_type": "service",

@@ -27,7 +27,7 @@ class TestPanel(IsolatedAsyncioTestCase):
             self.assertEqual(title, integration.NAME)
 
     async def test_stable_path_with_content_based_cache_key(self):
-        hass = Mock(async_add_executor_job=asyncio.to_thread)
+        hass = Mock(data={}, async_add_executor_job=asyncio.to_thread)
         hass.http.async_register_static_paths = AsyncMock()
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         entry = Mock(entry_id="test", data={"voice": "amy"})

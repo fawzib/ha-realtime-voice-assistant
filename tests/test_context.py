@@ -1,9 +1,14 @@
 """Exercise Nova session updates without cloud credentials."""
 
+import asyncio
+import time
 from datetime import datetime
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
+import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from homeassistant.core import Context
 from homeassistant.helpers import llm
 
@@ -44,13 +49,16 @@ class TestPrompts(IsolatedAsyncioTestCase):
                 side_effect=[
                     {"type": "session.created"},
                     {"type": "session.updated"},
+                    {"type": "rate_limits.updated"},
                     {"type": "session.updated"},
                 ],
             ),
         ):
             now.return_value = datetime.fromisoformat("2026-12-22T23:59:45-05:00")
             await live.connect()
-            await live.connect()
+            # Even a socket older than the former 430-second cutoff is reusable.
+            with patch("time.monotonic", return_value=time.monotonic() + 600):
+                await live.connect()
             self.assertEqual(self.ws.send_json.await_count, 1)
             session = self.ws.send_json.await_args.args[0]["session"]
             for part in (
@@ -68,6 +76,94 @@ class TestPrompts(IsolatedAsyncioTestCase):
             self.assertIn("Wednesday, 2026-12-23T00:00-05:00", updated)
             self.assertNotIn("2026-12-22", updated)
             self.runtime.client.ws_connect.assert_awaited_once()
+            self.assertGreater(
+                self.runtime.client.ws_connect.call_args.kwargs["heartbeat"], 0
+            )
+
+    async def test_same_socket_after_interruption_and_clock_change(self):
+        connections = []
+        cancelled = asyncio.Event()
+        output = realtime.Output(self.runtime)
+
+        async def nova(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            connections.append(ws)
+            await ws.send_json({"type": "session.created"})
+            async for message in ws:
+                data = message.json()
+                match data["type"]:
+                    case "session.update":
+                        await ws.send_json({"type": "session.updated"})
+                    case "conversation.item.create":
+                        text = data["item"]["content"][0]["text"]
+                        await ws.send_json(
+                            {"type": "response.output_audio.delta", "delta": "AQI="}
+                        )
+                        await ws.send_json(
+                            {
+                                "type": "response.output_audio_transcript.delta",
+                                "delta": text,
+                            }
+                        )
+                        if text != "stop me":
+                            await ws.send_json({"type": "response.done"})
+                    case "response.cancel":
+                        cancelled.set()
+                        await ws.send_json(
+                            {
+                                "type": "response.output_audio_transcript.delta",
+                                "delta": "stale",
+                            }
+                        )
+                        await ws.send_json(
+                            {
+                                "type": "response.done",
+                                "response": {"status": "cancelled"},
+                            }
+                        )
+            return ws
+
+        app = web.Application()
+        app.router.add_get("/", nova)
+        async with (
+            asyncio.timeout(5),
+            TestServer(app) as server,
+            aiohttp.ClientSession() as client,
+        ):
+            self.runtime.client = client
+            self.enterContext(patch.object(realtime, "URL", server.make_url("/")))
+            live = realtime.Live(self.runtime)
+            self.enterContext(
+                patch.object(
+                    live,
+                    "local_clock",
+                    side_effect=["10:00", "10:01", "10:15", "10:16"],
+                )
+            )
+            try:
+                self.assertEqual(await live.run(text="first"), "first")
+                socket = live.ws
+                turn = asyncio.create_task(live.run(text="stop me", output=output))
+                self.assertEqual(await output.text.get(), "stop me")
+                turn.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await turn
+                self.assertTrue(cancelled.is_set())
+                self.assertEqual(await live.run(text="last"), "last")
+                self.assertIs(live.ws, socket)
+                self.assertEqual(len(connections), 1)
+                self.assertFalse(socket.closed)
+                await connections[0].close()
+                await live.idle
+                self.assertTrue(socket.closed)
+                self.assertEqual(await live.run(text="resume"), "resume")
+                self.assertIn("first", live.history)
+                self.assertEqual(len(connections), 2)
+                socket = live.ws
+            finally:
+                await live.close()
+            self.assertTrue(socket.closed)
 
     async def test_rejected_update_reconnects_with_history(self):
         self.runtime.cfg.update(access="read", prompt="Custom", speech_prompt="")

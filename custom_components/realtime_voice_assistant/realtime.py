@@ -6,10 +6,9 @@ import json
 import logging
 import secrets
 import struct
-import time
 from array import array
 from collections import deque
-from contextlib import aclosing, suppress
+from contextlib import aclosing, asynccontextmanager, suppress
 from contextvars import ContextVar
 
 import aiohttp
@@ -282,8 +281,9 @@ class Live:
         self.lock = asyncio.Lock()
         self.first = ""
         self.recent = deque(maxlen=10)
-        self.used = time.monotonic()
+        self.panels = 0
         self.interrupted = None
+        self.responding = False
 
     async def stop_idle(self):
         if self.idle:
@@ -293,6 +293,7 @@ class Live:
 
     async def close(self):
         await self.stop_idle()
+        self.responding = False
         if self.ws:
             await self.ws.close()
             self.ws = None
@@ -303,6 +304,23 @@ class Live:
                 await receive(self.ws)
         except Exception:
             await self.ws.close()
+
+    async def cancel_response(self):
+        """Discard the interrupted reply before handing the socket to another turn."""
+        try:
+            async with asyncio.timeout(2):
+                await self.ws.send_json({"type": "response.cancel"})
+                while True:
+                    event = await receive(self.ws)
+                    if event["type"] == "response.function_call_arguments.done":
+                        # Never carry an unanswered tool call into the next turn.
+                        return False
+                    if event["type"] == "response.done":
+                        self.responding = False
+                        self.idle = asyncio.create_task(self.drain())
+                        return True
+        except (RuntimeError, TimeoutError, aiohttp.ClientError, OSError):
+            return False
 
     def local_clock(self):
         """Voice sessions start before Assist builds its chat log system message."""
@@ -361,23 +379,27 @@ class Live:
                 "top_p": self.cfg.get("top_p", DEFAULT_TOP_P),
             }
         await self.ws.send_json(update)
-        if (await receive(self.ws))["type"] != "session.updated":
-            raise RuntimeError("update_failed")
+        # Late notifications can precede an in-place update's acknowledgement.
+        while (await receive(self.ws))["type"] != "session.updated":
+            if initial:
+                raise RuntimeError("update_failed")
         self.clock = clock
         self.assist = assist
         self.tool_names = {spec["name"] for spec in assist.tools}
 
     async def open_socket(self):
         self.ws = await self.runtime.client.ws_connect(
-            URL, origin=ORIGIN, headers={"Authorization": "Bearer " + self.key}
+            URL,
+            origin=ORIGIN,
+            headers={"Authorization": "Bearer " + self.key},
+            heartbeat=20,
         )
-        self.born = time.monotonic()
         if (await receive(self.ws))["type"] != "session.created":
             raise RuntimeError("creation_failed")
 
     async def connect(self, ctx=None, chat_log=None):
         await self.stop_idle()
-        if self.ws and not self.ws.closed and time.monotonic() - self.born < 430:
+        if self.ws and not self.ws.closed:
             key, assist = await self.prepare_assist(ctx, chat_log)
             clock = self.local_clock()
             if clock == self.clock and assist == self.assist:
@@ -436,14 +458,22 @@ class Live:
                 finally:
                     sender.cancel()
                     await asyncio.gather(sender, return_exceptions=True)
-            except BaseException:
+            except BaseException as err:
                 if self.interrupted:
                     self.recent.append(self.interrupted)
                     self.interrupted = None
-                await self.close()
+                reusable = False
+                try:
+                    if (
+                        isinstance(err, asyncio.CancelledError)
+                        and self.responding
+                        and not self.playback
+                    ):
+                        reusable = await self.cancel_response()
+                finally:
+                    if not reusable:
+                        await self.close()
                 raise
-            finally:
-                self.used = time.monotonic()
 
     async def read(self, text, handoff, tool, output):
         speech = ""
@@ -469,7 +499,10 @@ class Live:
                     async with asyncio.timeout(10):
                         tool, output = await handoff.authorized
                     self.interrupted = [transcript[:600], "Interrupted", ""]
+            elif kind == "response.created":
+                self.responding = True
             elif kind == "response.function_call_arguments.done":
+                self.responding = False
                 call_id = event["call_id"]
                 if call_id not in calls:
                     value = {"error": "Not available here"}
@@ -501,10 +534,12 @@ class Live:
                     }
                 )
             elif kind == "response.output_audio.delta":
+                self.responding = True
                 got_audio = True
                 if output:
                     output.publish(pcm=base64.b64decode(event["delta"]))
             elif kind == "response.output_audio_transcript.delta":
+                self.responding = True
                 speech += event["delta"]
                 if output:
                     output.publish(text=event["delta"])
@@ -513,7 +548,10 @@ class Live:
                 if output and final.startswith(speech):
                     output.publish(text=final[len(speech) :])
                 speech = final
-            elif kind == "response.done" and got_audio:
+            elif kind == "response.done":
+                self.responding = False
+                if not got_audio:
+                    continue
                 if not transcript or not speech.strip():
                     raise RuntimeError("no_transcript")
                 self.first = self.first or transcript[:600]
@@ -556,6 +594,27 @@ class Runtime:
     def expire(self, key):
         if live := self.chats.pop(key, None):
             self.hass.async_create_task(live.close())
+
+    @asynccontextmanager
+    async def hold_panel(self, session):
+        """Release the socket when the last panel leaves, even during Stop."""
+        key = id(session)
+        live = self.chats[key]
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        live.panels += 1
+        try:
+            yield
+        finally:
+            live.panels -= 1
+            try:
+                if not live.panels:
+                    async with live.lock:
+                        if not live.panels and self.chats.get(key) is live:
+                            del self.chats[key]
+                            await live.close()
+            finally:
+                self.tasks.discard(task)
 
     def voice_context(self, live, language):
         """Match Core's active pipeline by our server-generated TTS nonce.

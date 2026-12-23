@@ -1,11 +1,14 @@
 """Home Assistant integration for Realtime Voice Assistant."""
 
+import asyncio
 from hashlib import sha256
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+import probatio as vol
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
+from homeassistant.helpers import chat_session
 from homeassistant.helpers import entity_registry as er
 
 from .const import ACCESS_MODES, DOMAIN, NAME, VOICES
@@ -20,10 +23,49 @@ MODULE = f"/{DOMAIN}/{PANEL_FILE.name}"
 
 
 async def async_setup(hass, config):
+    websocket_api.async_register_command(hass, hold_chat)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(MODULE, str(PANEL_FILE), False)]
     )
     return True
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/hold_chat",
+        vol.Required("entry_id"): str,
+        vol.Required("conversation_id"): str,
+    }
+)
+@websocket_api.async_response
+async def hold_chat(hass, connection, msg):
+    """Keep an existing Assist session in use until the sidebar releases it."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    runtime = getattr(entry, "runtime_data", None)
+    cid = msg["conversation_id"]
+    session = hass.data.get(chat_session.DATA_CHAT_SESSION, {}).get(cid)
+    if (
+        not entry
+        or entry.domain != DOMAIN
+        or not runtime
+        or not session
+        or id(session) not in runtime.chats
+    ):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Chat not found")
+        return
+
+    # Core checks ownership and protects the session from its idle cleanup.
+    with chat_session.async_get_chat_session(
+        hass, cid, context=connection.context(msg)
+    ):
+        released = asyncio.Event()
+        connection.subscriptions[msg["id"]] = released.set
+        async with runtime.hold_panel(session):
+            try:
+                connection.send_result(msg["id"])
+                await released.wait()
+            finally:
+                connection.subscriptions.pop(msg["id"], None)
 
 
 async def async_setup_entry(hass, entry):

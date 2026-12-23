@@ -11,10 +11,10 @@ from homeassistant.components import conversation
 from homeassistant.components.homeassistant.llm import GetLiveContextTool
 from homeassistant.components.llm.llm import GetDateTimeTool
 from homeassistant.core import Context
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import chat_session, llm
 
-from custom_components.realtime_voice_assistant import devices, realtime
+from custom_components.realtime_voice_assistant import devices, hold_chat, realtime
 from custom_components.realtime_voice_assistant.const import DOMAIN, TURN_OPTION
 
 
@@ -75,6 +75,58 @@ class TestNativeAssist(IsolatedAsyncioTestCase):
         self.hass.data["assist_pipeline"] = SimpleNamespace(
             pipeline_runs=SimpleNamespace(_pipeline_runs={"pipeline": {"run": run}})
         )
+
+    async def test_panel_holds_existing_chat_until_last_unsubscribe(self):
+        session = chat_session.current_session.get()
+        session.user_id = "alice"
+        self.hass.data[chat_session.DATA_CHAT_SESSION] = {"chat": session}
+        self.hass.data[chat_session.DATA_CHAT_SESSION_CLEANUP] = Mock()
+        self.hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+            domain=DOMAIN, runtime_data=self.runtime
+        )
+        self.live.ws = self.ws
+        connection = Mock(subscriptions={})
+        connection.context.return_value = self.request.context
+        msg = {"entry_id": "test", "conversation_id": "chat"}
+        # Each WebSocket command starts outside the Assist pipeline context.
+        with chat_session.current_session.set(None):
+            first, second = [
+                asyncio.create_task(
+                    hold_chat.__wrapped__(self.hass, connection, dict(msg, id=sub))
+                )
+                for sub in (1, 2)
+            ]
+            await asyncio.sleep(0)
+
+            self.assertEqual(session.in_use, 2)
+            connection.subscriptions[1]()
+            await first
+            self.ws.close.assert_not_awaited()
+            self.assertEqual(session.in_use, 1)
+            connection.subscriptions[2]()
+            await second
+            self.assertEqual(session.in_use, 0)
+            self.assertFalse(connection.subscriptions)
+            self.assertFalse(self.runtime.chats)
+            self.ws.close.assert_awaited_once()
+
+    async def test_panel_cannot_hold_another_users_chat(self):
+        session = chat_session.current_session.get()
+        session.user_id = "bob"
+        self.hass.data[chat_session.DATA_CHAT_SESSION] = {"chat": session}
+        self.hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+            domain=DOMAIN, runtime_data=self.runtime
+        )
+        connection = Mock(subscriptions={})
+        connection.context.return_value = self.request.context
+        with self.assertRaises(Unauthorized):
+            await hold_chat.__wrapped__(
+                self.hass,
+                connection,
+                {"id": 1, "entry_id": "test", "conversation_id": "chat"},
+            )
+        self.assertFalse(connection.subscriptions)
+        self.assertEqual(session.in_use, 0)
 
     async def test_native_schemas_and_current_permissions(self):
         script = Mock(

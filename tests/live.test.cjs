@@ -90,6 +90,39 @@ test("local HTTP renders the panel, sends typed input and starts fresh chats", a
   assert.equal(await p.locator("article").count(), 0);
 });
 
+test("sidebar holds one chat across Stop and follow-ups and releases it on exit", async t => {
+  const p = await panel(t, false);
+  const result = await p.evaluate(async () => {
+    const released = [];
+    live.h.connection.subscribeMessage = async (_, data) => {
+      calls.push(data);
+      return () => released.push(data.conversation_id);
+    };
+    live.play = async () => {};
+    const begin = () => live.event({}, "run-start", {
+      conversation_id:live.cid, runner_data:{}, tts_output:{url:"mock"}
+    });
+    const first = live.cid;
+    begin();
+    await Promise.resolve();
+    live.stop();
+    begin();
+    const beforeReset = released.length;
+    live.newChat();
+    const second = live.cid;
+    begin();
+    live.remove(); // Subscription confirmation is still in flight.
+    await Promise.resolve();
+    return {calls,released,first,second,beforeReset};
+  });
+  assert.equal(result.beforeReset, 0);
+  assert.notEqual(result.first, result.second);
+  assert.deepEqual(result.calls, [result.first, result.second].map(conversation_id => ({
+    type:"realtime_voice_assistant/hold_chat",entry_id:"test-entry",conversation_id
+  })));
+  assert.deepEqual(result.released, [result.first, result.second]);
+});
+
 test("top bar changes one shared setting after confirmation and starts a new chat", async t => {
   const p = await panel(t);
   assert.equal(await p.isEnabled("#mic"), true);

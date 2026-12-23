@@ -8,14 +8,16 @@ from homeassistant.const import MATCH_ALL
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 
-from .const import DOMAIN, NAME
+from .const import DOMAIN, NAME, reply_instruction
 from .devices import invoke
 
 LOG = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([NovaAgent(entry)])
+    agent = NovaAgent(entry)
+    entry.runtime_data.agent = agent
+    async_add_entities([agent])
 
 
 class NovaAgent(conversation.ConversationEntity):
@@ -43,14 +45,16 @@ class NovaAgent(conversation.ConversationEntity):
             await chat_log.async_provide_llm_data(
                 user_input.as_llm_context(DOMAIN),
                 api,
-                "Respond in the user's language.",
+                reply_instruction(cfg),
                 user_input.extra_system_prompt,
             )
 
             async def tool(event):
                 return await invoke(event, user_input, chat_log, cfg["access"])
 
-            async with aclosing(self.runtime.stream(user_input.text, tool)) as stream:
+            async with aclosing(
+                self.runtime.stream(user_input, chat_log, tool)
+            ) as stream:
                 async for _ in chat_log.async_add_delta_content_stream(
                     user_input.agent_id, stream
                 ):

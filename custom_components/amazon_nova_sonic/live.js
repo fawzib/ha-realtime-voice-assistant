@@ -1,4 +1,83 @@
 // Nova Live uses the signed-in user's normal Assist pipeline and TTS URL.
+const optionsPath = "config/config_entries/options/flow";
+const sharedLabels = {
+  voice: "Voice",
+  reply_language: "Reply language",
+  access: "Device access",
+  speed: "Playback speed (×)",
+  max_tokens: "Requested max tokens",
+  temperature: "Temperature",
+  top_p: "Top P",
+  prompt: "System instructions and personality",
+  speech_prompt: "Speech and pronunciation",
+};
+
+// Browser-only preferences. Keep the bounds with their defaults so that saved
+// preferences can be checked before they affect microphone capture.
+const localFields = {
+  silence: {label:"End after silence (ms)", default:620, min:100, max:3000},
+  duration: {label:"Recording limit (s)", default:30, min:3, max:35},
+  speech: {label:"Speech detection (ms)", default:85, min:20, max:350},
+  interrupt: {label:"Interruption detection (ms)", default:140, min:20, max:350},
+  startLevel: {label:"Speech threshold", default:0.019, min:0.001, max:0.2, step:0.001},
+  interruptLevel: {label:"Interruption threshold", default:0.042, min:0.001, max:0.3, step:0.001},
+  quietLevel: {label:"Silence threshold", default:0.012, min:0.001, max:0.2, step:0.001},
+  timeout: {label:"Assist timeout (s)", default:90, min:10, max:300},
+  sampleRate: {label:"Microphone stream rate", default:16000, rates:[16000,24000,44100,48000]},
+  echoCancellation: {label:"Echo cancellation", default:true},
+  noiseSuppression: {label:"Noise suppression", default:true},
+  autoGainControl: {label:"Automatic gain control", default:true},
+};
+
+function preferences(saved = {}) {
+  const prefs = {};
+  for(const [name, field] of Object.entries(localFields)){
+    const value = saved?.[name];
+    const valid = field.rates ? field.rates.includes(value) :
+      typeof field.default === "boolean" ? typeof value === "boolean" :
+      Number.isFinite(value) && value >= field.min && value <= field.max &&
+      Math.abs(value / (field.step || 1) - Math.round(value / (field.step || 1))) < 1e-6;
+    prefs[name] = valid ? value : field.default;
+  }
+  return prefs;
+}
+
+function addControl(container, name, label, value, spec) {
+  const row = document.createElement("label");
+  row.textContent = label;
+  const input = document.createElement(spec.select ? "select" : spec.text ? "textarea" : "input");
+  input.name = name;
+  if(spec.boolean){
+    input.type = "checkbox";
+    input.checked = value;
+    row.className = "toggle";
+  }else{
+    if(spec.select){
+      for(const option of spec.select.options)input.add(new Option(option.label, option.value));
+    }else if(spec.number){
+      const {min, max, step = 1} = spec.number;
+      Object.assign(input, {type:"number", min, max, step, required:true});
+      input.title = min+" – "+max;
+    }else{
+      input.rows = 4;
+    }
+    input.value = value;
+    if(!spec.number)row.className = "wide";
+  }
+  row.append(input);
+  container.append(row);
+}
+
+function readControls(container) {
+  const values = {};
+  for(const input of container.querySelectorAll("[name]")){
+    values[input.name] = input.type === "checkbox" ? input.checked :
+      input.type === "number" ? input.valueAsNumber :
+      input.name === "sampleRate" ? Number(input.value) : input.value;
+  }
+  return values;
+}
+
 const template = document.createElement("template");
 template.innerHTML = `
 <style>
@@ -17,9 +96,36 @@ footer{flex:none;padding-bottom:max(18px,env(safe-area-inset-bottom))}.row{margi
 #mic{background:var(--card-background-color);border:1px solid var(--divider-color);font-size:14px;padding:9px 15px}#mic[aria-pressed=true]{background:#08786c;color:white}
 form{padding:6px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:28px}input{min-width:0;flex:1;font-size:16px;border:0;background:none;padding:8px}#send{background:var(--accent);color:white}#stop{color:var(--error-color)}
 [hidden]{display:none!important}ha-icon{--mdc-icon-size:21px}
+dialog{padding:0;border:1px solid var(--divider-color);border-radius:20px;width:min(540px,96vw);max-width:96vw;max-height:92dvh;background:var(--card-background-color);color:inherit;box-shadow:0 12px 60px #0003}
+dialog::backdrop{background:#08182b70}
+#preferences{padding:0;border:0;border-radius:0;display:flex;flex-direction:column;align-items:stretch;gap:0;max-height:90dvh}
+#preferences h2{margin:0;font-size:21px}
+.settings-title,.actions{display:flex;align-items:center;gap:8px;padding:10px 18px}
+.settings-title h2{flex:1}
+#scopes{display:flex;padding:0 18px 12px;gap:6px;border-bottom:1px solid var(--divider-color)}
+#scopes button{flex:1;font-size:14px;font-weight:500}
+#scopes [aria-pressed=true],#save{color:white;background:var(--accent)}
+#fields{overflow:auto;overscroll-behavior:contain;padding:16px 20px;min-height:0}
+dialog p{max-width:none;margin:0 0 12px;font-size:14px}
+dialog h3{font-size:16px;margin:0 0 6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+dialog label{display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.35;justify-content:end}
+dialog input,dialog textarea,dialog select{font:inherit;font-size:16px;flex:none;padding:10px;color:inherit;background:var(--primary-background-color);border:1px solid var(--divider-color);border-radius:10px;width:100%;min-width:0}
+dialog textarea{resize:vertical;line-height:1.4}
+dialog .wide,.toggle{grid-column:1/-1}
+.toggle{flex-direction:row;justify-content:space-between;align-items:center;min-height:32px}
+.toggle input{width:20px;height:20px;accent-color:var(--accent)}
+#defaults{margin-top:10px;color:var(--primary-color)}
+.actions{border-top:1px solid var(--divider-color);justify-content:flex-end}
+#save{padding-inline:20px}
+button:disabled{opacity:.5;cursor:default}
+#settings-error{color:var(--error-color);padding:0 20px}
+#settings-error:empty{display:none}
+@media(max-width:400px){header{padding-inline:6px;gap:0}header button{padding-inline:7px}.grid{gap:12px 8px}#fields{padding:14px}#scopes{padding-inline:10px}}
 </style>
 <main>
-<header><ha-menu-button></ha-menu-button><strong>Nova Live</strong><button id="reset"><ha-icon icon="mdi:plus"></ha-icon>New chat</button></header>
+<header><ha-menu-button></ha-menu-button><strong>Nova Live</strong><button id="reset"><ha-icon icon="mdi:plus"></ha-icon>New chat</button>
+<button id="settings" aria-label="Nova Live settings" title="Settings" aria-haspopup="dialog"><ha-icon icon="mdi:cog-outline"></ha-icon></button></header>
 <section aria-label="Conversation">
 <div id="intro"><div id="wave" aria-hidden="true"></div><h2>Talk to Nova</h2>
 <p>Type a message or turn on hands-free mode. Speak over a reply to interrupt it. Headphones help prevent echo.</p></div>
@@ -27,7 +133,36 @@ form{padding:6px;background:var(--card-background-color);border:1px solid var(--
 <footer>
 <div class="row"><button id="mic" aria-pressed="false"><ha-icon icon="mdi:microphone"></ha-icon><span>Hands-free</span></button><span role="status" id="status">Ready</span><button id="stop" hidden><ha-icon icon="mdi:stop-circle-outline"></ha-icon>Stop</button></div>
 <form><button id="upload" type="button" title="Send recorded audio to Assist" aria-label="Send recorded audio to Assist"><ha-icon icon="mdi:paperclip"></ha-icon></button><input hidden type="file" id="file" accept="audio/*"><input id="text" autocomplete="off" aria-label="Message" placeholder="Ask Nova"><button id="send" aria-label="Send"><ha-icon icon="mdi:arrow-up"></ha-icon></button></form>
-</footer></main>`;
+</footer></main>
+<dialog aria-labelledby="settings-title">
+<form id="preferences" novalidate>
+  <div class="settings-title"><h2 id="settings-title">Nova Live settings</h2>
+    <button id="close" type="button" aria-label="Close settings"><ha-icon icon="mdi:close"></ha-icon></button>
+  </div>
+  <div id="scopes">
+    <button type="button" id="shared-tab">Assistant</button>
+    <button type="button" id="local-tab">This browser</button>
+  </div>
+  <div id="fields">
+    <div id="shared">
+      <h3>Amazon Nova 2.5 Sonic</h3>
+      <p>Changes apply to everyone using this integration and start fresh conversations. Choose a voice that supports the reply language.</p>
+      <p id="loading" role="status">Loading settings…</p>
+      <div class="grid" id="assistant-fields"></div>
+    </div>
+    <div id="local">
+      <p id="admin-note" hidden>Only administrators can edit shared assistant settings.</p>
+      <h3>Hands-free and Assist</h3>
+      <p>Lower thresholds detect quieter sounds. Shorter detection times respond faster. Assist converts the microphone stream to 16 kHz.</p>
+      <div class="grid" id="browser-fields"></div>
+      <button id="defaults" type="button">Restore browser defaults</button>
+    </div>
+  </div>
+  <p id="settings-error" role="alert"></p>
+  <div class="actions"><button type="button" id="cancel">Cancel</button><button id="save">Save changes</button></div>
+</form>
+</dialog>
+`;
 
 class NovaLive extends HTMLElement {
   constructor() {
@@ -38,6 +173,20 @@ class NovaLive extends HTMLElement {
       const bar=document.createElement("i"); bar.style.height=height+"px"; q("#wave").append(bar);
     }
     this.cid = crypto.randomUUID();
+    this.prefs = preferences();
+    q("#settings").onclick = ()=>this.openSettings();
+    q("#close").onclick = q("#cancel").onclick = ()=>this.closeSettings();
+    q("dialog").oncancel = e=>{
+      e.preventDefault();
+      if(!this.edit?.saving)this.closeSettings();
+    };
+    q("#shared-tab").onclick = ()=>this.showScope(true);
+    q("#local-tab").onclick = ()=>this.showScope(false);
+    q("#defaults").onclick = ()=>this.localControls(preferences());
+    q("#preferences").onsubmit = e=>{
+      e.preventDefault();
+      this.saveSettings();
+    };
     q("form").onsubmit = e=>{
       e.preventDefault();
       const text=q("#text").value.trim();
@@ -45,11 +194,7 @@ class NovaLive extends HTMLElement {
       q("#text").value="";
       this.start(text);
     };
-    q("#reset").onclick=()=>{
-      this.micOff();this.stop();this.cid=crypto.randomUUID();
-      this.shadowRoot.querySelectorAll("article").forEach(a=>a.remove());
-      q("#intro").hidden=false; this.ready();
-    };
+    q("#reset").onclick=()=>this.newChat();
     q("#mic").onclick=()=>this.mic ? this.micOff() : this.micOn();
     q("#stop").onclick=()=>this.stop();
     q("#upload").onclick=()=>q("#file").click();
@@ -64,7 +209,7 @@ class NovaLive extends HTMLElement {
         const offline=new OfflineAudioContext(1,Math.ceil(16000*(buf.duration+1)),16000);
         const source=offline.createBufferSource();source.buffer=buf;source.connect(offline.destination);source.start(.2);
         const audio=(await offline.startRendering()).getChannelData(0);
-        if(!this.isConnected||!this.h)return;
+        if(!this.isConnected||!this.h||this.edit)return;
         const t=this.start("");
         for(let i=0;i<audio.length;i+=640)this.push(t,this.pcm(audio.subarray(i,i+640),16000));
         this.endInput(t);
@@ -73,16 +218,150 @@ class NovaLive extends HTMLElement {
     this.lost=()=>{this.micOff();if(this.turn)this.stop("Connection lost. Check device state before retrying.");};
     this.hide=()=>{if(document.hidden)this.micOff();};
   }
+  newChat(){
+    this.micOff();this.stop();this.cid=crypto.randomUUID();
+    this.shadowRoot.querySelectorAll("article").forEach(a=>a.remove());
+    this.q("#intro").hidden=false; this.ready();
+  }
+  showScope(shared){
+    this.q("#shared").hidden = !shared;
+    this.q("#local").hidden = shared;
+    this.q("#shared-tab").setAttribute("aria-pressed", shared);
+    this.q("#local-tab").setAttribute("aria-pressed", !shared);
+    this.q("#fields").scrollTop = 0;
+  }
+  localControls(prefs){
+    const container = this.q("#browser-fields");
+    container.replaceChildren();
+    for(const [name, field] of Object.entries(localFields)){
+      const spec = field.rates ? {select:{options:field.rates.map(rate=>({value:rate, label:rate+" Hz"}))}} :
+        typeof field.default === "boolean" ? {boolean:true} : {number:field};
+      addControl(container, name, field.label, prefs[name], spec);
+    }
+  }
+  cancelOptions(edit){
+    if(edit?.flow && !edit.saving){
+      edit.h.callApi("DELETE", optionsPath+"/"+edit.flow).catch(()=>{});
+      edit.flow = null;
+    }
+  }
+  closeSettings(){
+    this.cancelOptions(this.edit);
+    this.edit = null;
+    this.q("dialog").close();
+    this.q("#assistant-fields").replaceChildren();
+  }
+  async openSettings(){
+    if(!this.h?.user || this.edit || this.turn)return;
+    this.micOff();
+    const q = this.q;
+    const edit = this.edit = {h:this.h, storageKey:this.storageKey};
+    const admin = this.h.user.is_admin;
+    q("#settings-error").textContent = "";
+    q("#scopes").hidden = !admin;
+    q("#admin-note").hidden = admin;
+    q("#loading").textContent = "Loading settings…";
+    q("#loading").hidden = false;
+    this.localControls(this.prefs);
+    this.showScope(admin);
+    q("dialog").showModal();
+    if(!admin)return;
+    try{
+      const flow = await edit.h.callApi("POST", optionsPath, {handler:this.config.entry_id});
+      edit.flow = flow.flow_id;
+      if(this.edit !== edit)return this.cancelOptions(edit);
+      if(flow.type !== "form" || flow.step_id !== "init" || !edit.flow)throw Error();
+      const container = q("#assistant-fields");
+      for(const [name, label] of Object.entries(sharedLabels)){
+        const field = flow.data_schema.find(field=>field.name===name);
+        const value = field.default ?? field.description?.suggested_value ?? "";
+        addControl(container, name, label, value, field.selector);
+      }
+      edit.initial = readControls(container);
+      q("#loading").hidden = true;
+    }catch{
+      if(this.edit !== edit)return;
+      this.cancelOptions(edit);
+      q("#assistant-fields").replaceChildren();
+      q("#loading").textContent = "Couldn’t load assistant settings. Close and reopen to retry. Browser settings are still available.";
+    }
+  }
+  async saveSettings(){
+    const q = this.q, edit = this.edit;
+    if(!edit || edit.saving)return;
+    const error = q("#settings-error");
+    error.textContent = "";
+    const local = readControls(q("#browser-fields"));
+    const shared = readControls(q("#assistant-fields"));
+    const changed = edit.initial && Object.keys(shared).some(k=>shared[k]!==edit.initial[k]);
+    const timeout = q('[name="timeout"]');
+    timeout.setCustomValidity(local.timeout <= local.duration ? "Allow more time than the recording limit." : "");
+    const invalid = q("#preferences :invalid");
+    if(invalid){
+      this.showScope(q("#shared").contains(invalid));
+      invalid.reportValidity();
+      return;
+    }
+    edit.saving = true;
+    const form = q("#preferences");
+    form.inert = true;
+    q("#save").textContent = "Saving…";
+    try{
+      if(changed){
+        if(!edit.flow)throw Error();
+        const result = await edit.h.callApi("POST", optionsPath+"/"+edit.flow, shared);
+        if(result.type === "abort"){
+          edit.flow = null;
+          error.textContent = "Settings changed elsewhere. Reopen settings to load the latest values.";
+          return;
+        }
+        if(result.type !== "create_entry")throw Error();
+        edit.flow = null;
+        edit.initial = shared;
+        if(this.edit===edit){
+          this.config = {...this.config, voice:shared.voice};
+          this.newChat();
+        }
+      }
+      if(edit.storageKey===this.storageKey && Object.keys(local).some(k=>local[k]!==this.prefs[k])){
+        try{
+          localStorage.setItem(edit.storageKey, JSON.stringify(local));
+          this.prefs = local;
+        }catch{
+          error.textContent = (changed ? "Assistant saved. " : "")+"Browser storage unavailable. Check site permissions.";
+          return;
+        }
+      }
+      edit.saving = false;
+      if(this.edit===edit)this.closeSettings();
+    }catch{
+      error.textContent = "Couldn’t save assistant settings. Reopen settings to check the saved values.";
+    }finally{
+      edit.saving = false;
+      form.inert = false;
+      q("#save").textContent = "Save changes";
+      if(this.edit!==edit)this.cancelOptions(edit);
+    }
+  }
   set narrow(n){this.q("ha-menu-button").narrow=n;}
   set hass(h){
     if(this.h?.connection!==h.connection){
       this.h?.connection.removeEventListener("disconnected",this.lost);
       h.connection.addEventListener("disconnected",this.lost);
     }
+    const key = h.user && "nova-live.preferences."+h.user.id;
+    if(this.storageKey!==key){
+      this.micOff();
+      this.closeSettings();
+      this.storageKey = key;
+      try{this.prefs = preferences(JSON.parse(localStorage.getItem(key)));}
+      catch{this.prefs = preferences();}
+    }
     this.h=h; this.q("ha-menu-button").hass=h;}
   set panel(p){this.config=p.config; if(!this.turn)this.ready();}
   connectedCallback(){document.addEventListener("visibilitychange",this.hide);}
   disconnectedCallback(){
+    this.closeSettings();
     document.removeEventListener("visibilitychange",this.hide);
     this.h?.connection.removeEventListener("disconnected",this.lost);
     this.h=null;
@@ -112,6 +391,7 @@ class NovaLive extends HTMLElement {
     if(t.unsub){const off=t.unsub;t.unsub=null;Promise.resolve(off()).catch(()=>{});}
   }
   stop(error){
+    this.q("#settings").disabled=false;
     const t=this.turn;this.turn=null;
     if(t){
       t.controller.abort();this.release(t);
@@ -122,17 +402,18 @@ class NovaLive extends HTMLElement {
     this.q("#stop").hidden=true;
     if(error)this.status(error);else this.ready();
   }
-  start(text){
+  start(text,sampleRate=16000){
     this.stop();
+    this.q("#settings").disabled=true;
     this.q("#intro").hidden=true;this.q("#stop").hidden=false;
     const t=this.turn={controller:new AbortController(),start:performance.now(),times:{},nodes:new Set(),sent:[],input:!text,
       user:this.post("user",text||"Voice message"),reply:this.post("answer",""),info:document.createElement("small"),next:0};
     t.reply.parentElement.append(t.info);
     this.status(text?"Thinking…":"Hearing you…");
-    this.run(t,text).catch(e=>{if(t===this.turn)this.stop(e.message||"Assist unavailable");});
+    this.run(t,text,sampleRate).catch(e=>{if(t===this.turn)this.stop(e.message||"Assist unavailable");});
     return t;
   }
-  async run(t,text){
+  async run(t,text,sampleRate){
     await this.enable();
     const {pipelines}=await this.h.callWS({type:"assist_pipeline/pipeline/list"});
     const engines=this.config.engines;
@@ -143,7 +424,7 @@ class NovaLive extends HTMLElement {
       if(t!==this.turn)return;
       try{this.event(t,e.type,e.data);}catch{this.stop("Assist stream failed");}
     },{type:"assist_pipeline/run",pipeline:p.id,conversation_id:this.cid,
-      start_stage:text?"intent":"stt",end_stage:"tts",input:text?{text}:{sample_rate:16000},timeout:90},{resubscribe:false,preCheck:()=>this.turn===t});
+      start_stage:text?"intent":"stt",end_stage:"tts",input:text?{text}:{sample_rate:sampleRate},timeout:this.prefs.timeout},{resubscribe:false,preCheck:()=>this.turn===t});
     if(t!==this.turn||t.done)this.release(t);
   }
   event(t,type,d){
@@ -176,6 +457,7 @@ class NovaLive extends HTMLElement {
   check(t){
     if(t!==this.turn||!t.done||!t.audioEnd||t.nodes.size)return;
     this.turn=null;this.q("#stop").hidden=true;
+    this.q("#settings").disabled=false;
     if(t.failure)this.status(t.failure);else this.ready();
   }
   async play(t,url){
@@ -210,8 +492,8 @@ class NovaLive extends HTMLElement {
     if(!t.times.Audio)t.failure="No audio received";
     this.check(t);
   }
-  pcm(src,rate){
-    const step=rate/16000, out=new Int16Array(Math.round(src.length/step));
+  pcm(src,rate,targetRate=16000){
+    const step=rate/targetRate, out=new Int16Array(Math.round(src.length/step));
     for(let i=0;i<out.length;i++){
       const p=i*step,a=Math.floor(p),f=p-a;
       const sample=src[a]*(1-f)+(src[a+1]??src[a])*f;
@@ -248,7 +530,8 @@ class NovaLive extends HTMLElement {
     try{
       await this.enable();
       if(m!==this.mic)return;
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      const {echoCancellation,noiseSuppression,autoGainControl}=this.prefs;
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation,noiseSuppression,autoGainControl}});
       if(m!==this.mic){stream.getTracks().forEach(track=>track.stop());return;}
       m.stream=stream;
       stream.getAudioTracks()[0].onended=()=>this.micOff();
@@ -268,19 +551,20 @@ class NovaLive extends HTMLElement {
   capture(m,samples,rate){
     let sum=0;for(const v of samples)sum+=v*v;
     const rms=Math.sqrt(sum/samples.length),dt=samples.length/rate;
-    const chunk=this.pcm(samples,rate);
+    const prefs=this.prefs;
+    const chunk=this.pcm(samples,rate,prefs.sampleRate);
     const t=this.turn;
     if(t?.input){
       this.push(t,chunk);
-      m.quiet=rms<.012?m.quiet+dt:0;
-      if(m.quiet>.62||performance.now()-t.start>30000)this.endInput(t);
+      m.quiet=rms<prefs.quietLevel?m.quiet+dt:0;
+      if(m.quiet*1000>prefs.silence||performance.now()-t.start>prefs.duration*1000)this.endInput(t);
       return;
     }
-    m.pre.push(chunk);if(m.pre.length*dt>.36)m.pre.shift();
+    m.pre.push(chunk);if((m.pre.length-1)*dt>=.36)m.pre.shift();
     const playing=t?.nodes.size>0;
-    m.hot=rms>(playing?.042:.019)?m.hot+dt:0;
-    if(m.hot<(playing?.14:.085))return;
-    const next=this.start("");
+    m.hot=rms>(playing?prefs.interruptLevel:prefs.startLevel)?m.hot+dt:0;
+    if(m.hot*1000<(playing?prefs.interrupt:prefs.speech))return;
+    const next=this.start("",prefs.sampleRate);
     for(const frame of m.pre)this.push(next,frame);
     m.hot=0;m.quiet=0;m.pre=[];
   }

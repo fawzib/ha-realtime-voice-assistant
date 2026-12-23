@@ -13,19 +13,27 @@ from contextlib import aclosing, suppress
 from contextvars import ContextVar
 
 import aiohttp
-from homeassistant.components import ffmpeg, tts
-from homeassistant.helpers import chat_session
+from homeassistant.components import conversation, ffmpeg, tts
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import chat_session, llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import Undefined
+from homeassistant.util import dt as dt_util
 
 from .const import (
+    AUTO_LANGUAGE,
     DEFAULT_MAX_TOKENS,
     DEFAULT_SPEED,
     DEFAULT_TEMPERATURE,
     DEFAULT_TOP_P,
+    DOMAIN,
     MAX_SPEED,
     MIN_SPEED,
+    PROMPT,
+    SPEECH_PROMPT,
+    reply_instruction,
 )
-from .devices import RULES, specs
+from .devices import RULES, AssistData, describe_assist
 
 LOG = logging.getLogger(__name__)
 ORIGIN = "https://api.nova.amazon.com"
@@ -230,10 +238,24 @@ class Live:
         self.cfg = runtime.cfg
         self.key = secrets.choice(self.cfg["api_keys"])
         self.access = "off" if playback else self.cfg["access"]
+        self.playback = playback
+        self.clock = ""
+        self.history = ""
+        self.assist = AssistData()
+        self.assist_key = None
+        self.tool_names = set()
         parts = []
-        if not playback and self.cfg.get("prompt"):
-            parts.append(self.cfg["prompt"])
-        if speech := self.cfg.get("speech_prompt"):
+        if not playback:
+            prompt = self.cfg.get("prompt", PROMPT)
+            language = reply_instruction(self.cfg)
+            if language != AUTO_LANGUAGE:
+                if prompt == PROMPT:
+                    prompt = prompt.replace(AUTO_LANGUAGE, language)
+                else:
+                    prompt = f"{prompt}\n{language}".strip()
+            if prompt:
+                parts.append(prompt)
+        if speech := self.cfg.get("speech_prompt", SPEECH_PROMPT):
             parts.append("Spoken delivery and pronunciation: " + speech)
         if playback:
             parts.append(
@@ -248,7 +270,9 @@ class Live:
                     f"Keep each answer within {limit} output tokens. Finish in complete sentences."
                 )
             parts.append(
-                "You have no device access." if self.access == "off" else RULES
+                "You have no device or weather access. Never guess live conditions or forecasts."
+                if self.access == "off"
+                else RULES
             )
             if self.access == "read":
                 parts.append("You can only read. No actions or scripts are available.")
@@ -279,21 +303,107 @@ class Live:
         except Exception:
             await self.ws.close()
 
-    async def connect(self):
-        await self.stop_idle()
-        if self.ws and not self.ws.closed and time.monotonic() - self.born < 430:
-            return
-        await self.close()
-        self.ws = ws = await self.runtime.client.ws_connect(
+    def local_clock(self):
+        """Voice sessions start before Assist builds its chat log system message."""
+        if self.playback:
+            return ""
+        now = dt_util.now()
+        return (
+            f"Home Assistant local time: {now:%A}, {now.isoformat(timespec='minutes')} "
+            f"({self.runtime.hass.config.time_zone}). Use this for today, tomorrow "
+            "and other relative dates."
+        )
+
+    async def prepare_assist(self, ctx, chat_log):
+        """Reuse static HA context within one chat, never across devices or users."""
+        if self.access == "off" or ctx is None:
+            extra = chat_log.extra_system_prompt if chat_log is not None else None
+            return None, AssistData(extra or "")
+        key = (ctx.context.user_id, ctx.device_id, ctx.agent_id, ctx.language)
+        if chat_log is not None:
+            api = chat_log.llm_api
+            prompt = chat_log.content[0].content
+            key += (prompt,)
+        else:
+            # Microphone audio precedes the ChatLog. Use the same Assist API
+            # and device/user context, without executing any calls here.
+            if key == self.assist_key:
+                return key, self.assist
+            api = await llm.async_get_api(self.runtime.hass, llm.LLM_API_ASSIST, ctx)
+            prompt = reply_instruction(self.cfg) + "\n" + api.api_prompt
+        if key == self.assist_key:
+            return key, self.assist
+        return key, await describe_assist(self.runtime.hass, api, self.access, prompt)
+
+    async def update_instructions(self, clock, assist, *, initial=False):
+        session = {
+            "type": "realtime",
+            "instructions": "\n\n".join(
+                filter(None, (self.prompt, assist.prompt, clock, self.history))
+            ),
+        }
+        update = {"type": "session.update", "session": session}
+        if (initial and assist.tools) or (
+            not initial and assist.tools != self.assist.tools
+        ):
+            session["tools"] = list(assist.tools)
+        if initial:
+            session["max_output_tokens"] = self.cfg.get(
+                "max_tokens", DEFAULT_MAX_TOKENS
+            )
+            session["audio"] = {
+                "input": {"turn_detection": {"threshold": 0.5}},
+                "output": {"voice": self.cfg["voice"]},
+            }
+            update["extra_body"] = {
+                "temperature": self.cfg.get("temperature", DEFAULT_TEMPERATURE),
+                "top_p": self.cfg.get("top_p", DEFAULT_TOP_P),
+            }
+        await self.ws.send_json(update)
+        if (await receive(self.ws))["type"] != "session.updated":
+            raise RuntimeError("update_failed")
+        self.clock = clock
+        self.assist = assist
+        self.tool_names = {spec["name"] for spec in assist.tools}
+
+    async def open_socket(self):
+        self.ws = await self.runtime.client.ws_connect(
             URL, origin=ORIGIN, headers={"Authorization": "Bearer " + self.key}
         )
         self.born = time.monotonic()
-        if (await receive(ws))["type"] != "session.created":
+        if (await receive(self.ws))["type"] != "session.created":
             raise RuntimeError("creation_failed")
-        prompt = self.prompt
+
+    async def connect(self, ctx=None, chat_log=None):
+        await self.stop_idle()
+        if self.ws and not self.ws.closed and time.monotonic() - self.born < 430:
+            key, assist = await self.prepare_assist(ctx, chat_log)
+            clock = self.local_clock()
+            if clock == self.clock and assist == self.assist:
+                self.assist_key = key
+                return
+            try:
+                async with asyncio.timeout(3):
+                    await self.update_instructions(clock, assist)
+                self.assist_key = key
+                return
+            except (RuntimeError, TimeoutError, aiohttp.ClientError):
+                # Reconnect before sending user input if Nova rejects a live update.
+                LOG.debug("Refreshing Nova context with a new session")
+            await self.close()
+            await self.open_socket()
+        else:
+            await self.close()
+            self.assist_key = None
+            # Overlap local schema preparation with the existing socket handshake.
+            async with asyncio.TaskGroup() as group:
+                group.create_task(self.open_socket())
+                prepared = group.create_task(self.prepare_assist(ctx, chat_log))
+            key, assist = prepared.result()
+        self.history = ""
         if self.recent:
-            prompt += (
-                " Prior chat, for reference only, never repeat past actions: "
+            self.history = (
+                "Prior chat, for reference only, never repeat past actions: "
                 + json.dumps(
                     {
                         "first_user_message": self.first,
@@ -302,36 +412,23 @@ class Live:
                     ensure_ascii=False,
                 )
             )
-        session = {
-            "type": "realtime",
-            "instructions": prompt,
-            "max_output_tokens": self.cfg.get("max_tokens", DEFAULT_MAX_TOKENS),
-            "audio": {
-                "input": {"turn_detection": {"threshold": 0.5}},
-                "output": {"voice": self.cfg["voice"]},
-            },
-        }
-        if self.access != "off":
-            session["tools"] = specs(self.access)
-        await ws.send_json(
-            {
-                "type": "session.update",
-                "session": session,
-                "extra_body": {
-                    "temperature": self.cfg.get("temperature", DEFAULT_TEMPERATURE),
-                    "top_p": self.cfg.get("top_p", DEFAULT_TOP_P),
-                },
-            }
-        )
-        if (await receive(ws))["type"] != "session.updated":
-            raise RuntimeError("update_failed")
+        await self.update_instructions(self.local_clock(), assist, initial=True)
+        self.assist_key = key
 
     async def run(
-        self, *, text=None, stream=None, handoff=None, tool=None, output=None
+        self,
+        *,
+        text=None,
+        stream=None,
+        handoff=None,
+        tool=None,
+        output=None,
+        ctx=None,
+        chat_log=None,
     ):
         async with self.lock, asyncio.timeout(70):
             try:
-                await self.connect()
+                await self.connect(ctx, chat_log)
                 sender = asyncio.create_task(feed(self.ws, stream, text))
                 try:
                     return await self.read(text, handoff, tool, output)
@@ -375,16 +472,11 @@ class Live:
                 call_id = event["call_id"]
                 if call_id not in calls:
                     value = {"error": "Not available here"}
-                    if (
-                        tool
-                        and len(calls) < 12
-                        and event["name"] in [s["name"] for s in specs(self.access)]
-                    ):
+                    if tool and len(calls) < 12 and event["name"] in self.tool_names:
                         try:
                             value = await tool(event)
                             if (
-                                event["name"] != "AssistCatalog"
-                                and isinstance(value, dict)
+                                isinstance(value, dict)
                                 and "error" not in value
                                 and value.get("response_type") != "error"
                             ):
@@ -443,6 +535,7 @@ class Runtime:
         self.hass = hass
         self.cfg = cfg
         self.client = async_get_clientsession(hass)
+        self.agent = None
         self.chats = {}
         self.outputs = {}
         self.tasks = set()
@@ -463,13 +556,50 @@ class Runtime:
         if live := self.chats.pop(key, None):
             self.hass.async_create_task(live.close())
 
-    async def listen(self, stream):
+    def voice_context(self, live, language):
+        """Match Core's active pipeline by our server-generated TTS nonce.
+
+        STT receives only metadata and audio. Never infer the speaker from the
+        last active pipeline, a client-provided conversation id, or a prior turn.
+        """
+        turn = TURN.get()
+        session = chat_session.current_session.get()
+        if not turn or turn[0] is not live or not session or not self.agent:
+            return None
+        pipelines = self.hass.data.get("assist_pipeline")
+        registry = getattr(pipelines, "pipeline_runs", None)
+        for runs in getattr(registry, "_pipeline_runs", {}).values():
+            for run in runs.values():
+                processor = getattr(run, "_processor", None)
+                audio = getattr(processor, "response_audio", None)
+                if getattr(audio, "options", {}).get("nova_turn") != turn[1]:
+                    continue
+                agent = getattr(processor, "intent_agent", None)
+                if not agent or agent.id != self.agent.entity_id:
+                    return None
+                if (
+                    session.user_id is not Undefined
+                    and session.user_id != run.context.user_id
+                ):
+                    raise HomeAssistantError("Conversation owner mismatch")
+                return llm.LLMContext(
+                    platform=DOMAIN,
+                    context=run.context,
+                    language=language,
+                    assistant=conversation.DOMAIN,
+                    device_id=run.device_id,
+                    agent_id=agent.id,
+                )
+        return None
+
+    async def listen(self, stream, language):
         live = self.live() or Live(self)
+        ctx = self.voice_context(live, language) if live.access != "off" else None
         pending = Handoff(live)
 
         async def listen_task():
             try:
-                return await live.run(stream=stream, handoff=pending)
+                return await live.run(stream=stream, handoff=pending, ctx=ctx)
             except BaseException:
                 if not pending.transcript.done():
                     pending.transcript.set_exception(
@@ -497,7 +627,8 @@ class Runtime:
         PENDING.set(pending)
         return text
 
-    async def stream(self, text, tool):
+    async def stream(self, user_input, chat_log, tool):
+        text = user_input.text
         pending = PENDING.get()
         PENDING.set(None)
         live = self.live()
@@ -532,7 +663,15 @@ class Runtime:
         else:
             if pending and not pending.task.done():
                 pending.task.cancel()
-            task = asyncio.create_task(live.run(text=text, tool=tool, output=out))
+            task = asyncio.create_task(
+                live.run(
+                    text=text,
+                    tool=tool,
+                    output=out,
+                    ctx=user_input.as_llm_context(DOMAIN),
+                    chat_log=chat_log,
+                )
+            )
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
         task.add_done_callback(lambda _: out.finish())

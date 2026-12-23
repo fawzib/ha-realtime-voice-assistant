@@ -8,6 +8,7 @@
         "data": {
           "api_keys": "Nova API keys",
           "voice": "Voice",
+          "reply_language": "Reply language",
           "speed": "Playback speed",
           "access": "Home Assistant device access",
           "temperature": "Temperature",
@@ -19,13 +20,14 @@
         "data_description": {
           "api_keys": "Enter one key or separate multiple keys with commas. One is selected at random per conversation.",
           "voice": "Choose the voice for spoken replies and text-to-speech.",
+          "reply_language": "Choose a language supported by the voice. This guides replies and leaves the Assist pipeline language unchanged.",
           "speed": "1× is normal. Home Assistant adjusts playback locally while keeping the voice pitch steady.",
-          "access": "Start with conversation only. Control mode can run exposed scripts and scenes.",
+          "access": "Read-only and control modes send Assist’s exposed entity overview and allowed tool descriptions to Amazon at session start. Control mode also allows actions, scripts and scenes.",
           "temperature": "Lower values make replies more predictable. Higher values encourage variety. Default 0.70.",
           "top_p": "Lower values narrow the word choices. Try adjusting this or temperature first. Default 0.90.",
           "max_tokens": "Requested output limit per reply. Nova may keep its own limit. Lower values also ask for shorter answers. Default 3000.",
-          "prompt": "Describe how Nova should respond, what to remember in this chat and how detailed to be.",
-          "speech_prompt": "Guide tone, pauses or pronunciation. For example, speak calmly and read numbers one digit at a time. This guidance is appended to the system instructions."
+          "prompt": "Guide replies and follow-ups. Nova gets Home Assistant’s local date, time and time zone automatically.",
+          "speech_prompt": "Guide spoken delivery and pronunciation. This text joins the session instructions and also applies to standalone text-to-speech."
         }
       }
     },
@@ -38,12 +40,16 @@
     }
   },
   "options": {
+    "abort": {
+      "settings_changed": "Settings changed while this form was open. Reopen it to load the latest values."
+    },
     "step": {
       "init": {
         "title": "Amazon Nova Sonic",
         "description": "{count} keys configured. Saving starts fresh conversations.",
         "data": {
           "voice": "Voice",
+          "reply_language": "Reply language",
           "speed": "Playback speed",
           "access": "Home Assistant device access",
           "temperature": "Temperature",
@@ -55,13 +61,14 @@
         },
         "data_description": {
           "voice": "Choose the voice for spoken replies and text-to-speech.",
+          "reply_language": "Choose a language supported by the voice. This guides replies and leaves the Assist pipeline language unchanged.",
           "speed": "1× is normal. Home Assistant adjusts playback locally while keeping the voice pitch steady.",
-          "access": "Start with conversation only. Control mode can run exposed scripts and scenes.",
+          "access": "Read-only and control modes send Assist’s exposed entity overview and allowed tool descriptions to Amazon at session start. Control mode also allows actions, scripts and scenes.",
           "temperature": "Lower values make replies more predictable. Higher values encourage variety. Default 0.70.",
           "top_p": "Lower values narrow the word choices. Try adjusting this or temperature first. Default 0.90.",
           "max_tokens": "Requested output limit per reply. Nova may keep its own limit. Lower values also ask for shorter answers. Default 3000.",
-          "prompt": "Describe how Nova should respond, what to remember in this chat and how detailed to be.",
-          "speech_prompt": "Guide tone, pauses or pronunciation. For example, speak calmly and read numbers one digit at a time. This guidance is appended to the system instructions.",
+          "prompt": "Guide replies and follow-ups. Nova gets Home Assistant’s local date, time and time zone automatically.",
+          "speech_prompt": "Guide spoken delivery and pronunciation. This text joins the session instructions and also applies to standalone text-to-speech.",
           "replace_keys": "Leave off to keep your keys. Turn on to enter a replacement list on a separate screen."
         }
       },

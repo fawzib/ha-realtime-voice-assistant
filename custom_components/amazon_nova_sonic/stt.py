@@ -26,7 +26,7 @@ class NovaMicrophone(stt.SpeechToTextEntity):
 
     async def async_process_audio_stream(self, metadata, stream):
         try:
-            text = await self.runtime.listen(stream)
+            text = await self.runtime.listen(stream, metadata.language)
             return stt.SpeechResult(text, stt.SpeechResultState.SUCCESS)
         except Exception as err:
             logging.getLogger(__name__).warning(

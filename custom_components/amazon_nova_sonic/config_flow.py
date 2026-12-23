@@ -14,10 +14,12 @@ from .const import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TOP_P,
     DOMAIN,
+    LANGUAGE_NAMES,
     MAX_SPEED,
     MIN_SPEED,
     NAME,
     PROMPT,
+    SPEECH_PROMPT,
     VOICES,
 )
 
@@ -55,6 +57,20 @@ def schema(previous):
                     ],
                 )
             ),
+            vol.Required(
+                "reply_language", default=previous.get("reply_language", "auto")
+            ): sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    mode=sel.SelectSelectorMode.DROPDOWN,
+                    options=[
+                        {"value": "auto", "label": "Match the user’s language"},
+                        *[
+                            {"value": code, "label": name}
+                            for code, name in LANGUAGE_NAMES.items()
+                        ],
+                    ],
+                )
+            ),
             vol.Required("speed", default=previous.get("speed", DEFAULT_SPEED)): slider(
                 MIN_SPEED, MAX_SPEED, 0.05, "×"
             ),
@@ -88,7 +104,9 @@ def schema(previous):
             ): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
             vol.Optional(
                 "speech_prompt",
-                description={"suggested_value": previous.get("speech_prompt", "")},
+                description={
+                    "suggested_value": previous.get("speech_prompt", SPEECH_PROMPT)
+                },
             ): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
             **(
                 {vol.Optional("replace_keys", default=False): sel.BooleanSelector()}
@@ -127,6 +145,7 @@ def parse(data, previous):
 
 class Flow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     async def async_step_user(self, user_input=None):
         if self._async_current_entries():
@@ -153,13 +172,18 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class Options(config_entries.OptionsFlow):
     _pending = None
+    _original = None
 
     def _save(self, data):
+        if self.config_entry.data != self._original:
+            return self.async_abort(reason="settings_changed")
         self.hass.config_entries.async_update_entry(self.config_entry, data=data)
         return self.async_create_entry(title="", data={})
 
     async def async_step_init(self, user_input=None):
         entry = self.config_entry
+        if self._original is None:
+            self._original = entry.data
         errors = {}
         if user_input:
             try:

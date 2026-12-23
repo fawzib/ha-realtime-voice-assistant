@@ -7,19 +7,33 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import DOMAIN, LEGACY_PROMPT, PROMPT, SPEECH_PROMPT
 from .realtime import Runtime
 
 PLATFORMS = [Platform.CONVERSATION, Platform.STT, Platform.TTS]
 
 
-MODULE = "/amazon_nova_sonic/live-130.js"
+MODULE = "/amazon_nova_sonic/live-131.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(MODULE, str(Path(__file__).with_name("live.js")), False)]
     )
+    return True
+
+
+async def async_migrate_entry(hass, entry):
+    """Upgrade the original defaults once, preserving custom instructions."""
+    if entry.version != 1:
+        return False
+    if entry.minor_version < 2:
+        data = dict(entry.data)
+        if data.get("prompt", LEGACY_PROMPT) == LEGACY_PROMPT:
+            data["prompt"] = PROMPT
+        if not data.get("speech_prompt"):
+            data["speech_prompt"] = SPEECH_PROMPT
+        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
     return True
 
 
@@ -45,7 +59,11 @@ async def async_setup_entry(hass, entry):
         module_url=MODULE,
         embed_iframe=False,
         require_admin=False,
-        config={"voice": entry.data["voice"], "engines": engines},
+        config={
+            "entry_id": entry.entry_id,
+            "voice": entry.data["voice"],
+            "engines": engines,
+        },
     )
     return True
 

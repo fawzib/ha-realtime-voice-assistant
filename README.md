@@ -51,9 +51,18 @@ Use one installation method per instance. For manual upgrades, replace the integ
 4. Select **Amazon Nova Sonic** for all three fields, **Conversation agent**, **Speech-to-text** and **Text-to-speech**. Turn off **Prefer handling commands locally** so Nova can remember device requests. Save the assistant.
 5. Refresh the browser and open **Nova Live** in the sidebar. Type “Remember the word orchard.” Then enable **Hands-free**, allow microphone access and ask “What word did I give you?”
 
-To change the voice, keys, personality or access later, go to **Settings → Devices & services → Amazon Nova Sonic → Configure**. Existing keys are kept automatically. To replace the entire list, select **Replace API keys** and enter the new keys on the next screen. Saving starts fresh conversations.
+To change the voice, personality or access later, open the gear in **Nova Live → Assistant**. To replace API keys, use **Settings → Devices & services → Amazon Nova Sonic → Configure**. Select **Replace API keys** and enter the complete new list on the next screen. Other changes keep your keys.
 
 ## Using Nova Live
+
+Open the **settings gear** beside **New chat** between turns. Opening settings turns off hands-free listening. Select **Save changes** to apply edits across both tabs, or **Cancel** to discard them.
+
+- **Assistant** is available to administrators. Changes affect everyone using the integration and start fresh conversations. Choose the voice, reply language, playback speed, device access, temperature, Top P, requested token limit and both prompts. The model is fixed to Amazon Nova 2.5 Sonic.
+- **This browser** saves preferences for the signed-in user on this browser. Changes here alone keep your conversation. **Restore browser defaults** resets these fields when you save.
+
+Hands-free starts after 85 ms of speech, or 140 ms when interrupting playback. It stops after 620 ms of silence or 30 seconds of recording by default. Lower the speech or interruption threshold to pick up quieter voices. Raise it if background sounds trigger Nova. Echo cancellation, noise suppression and automatic gain control are requested by default when the browser supports them.
+
+The default microphone stream rate is 16 kHz. Higher rates use more bandwidth and Assist converts them to 16 kHz before transcription. The Assist timeout defaults to 90 seconds and must exceed the recording limit. Uploaded clips keep their separate 30-second limit.
 
 | What you want | How to do it |
 | --- | --- |
@@ -72,24 +81,35 @@ Hands-free uses browser echo cancellation and a local volume threshold. Backgrou
 | Mode | Available capabilities |
 | --- | --- |
 | Conversation only | No device tools. |
-| Read-only Assist tools | State queries and other tools marked read-only by Home Assistant. |
-| Native Assist control, scripts and scenes | Home Assistant's available Assist tools, subject to exposure and user permissions. |
+| Read-only Assist tools | State queries, daily forecasts and other read-only tools. |
+| Native Assist control, scripts and scenes | Daily forecasts and Home Assistant's available Assist tools, subject to exposure and user permissions. |
 
 Choose entities in **Settings → Voice assistants → Expose**. Start with a test light. Ask “Is the desk lamp on?” before trying “Turn it on” and “Now turn it back off.” Check the actual state in Home Assistant.
 
+When device access is enabled, Nova receives the native [Assist API](https://contributors.home-assistant.io/core/internals/llm-api/) prompt and permitted tool definitions. This includes the exposed device overview and, where available, the satellite's area. Nova calls tools directly by name. Home Assistant checks the current request context and the integration rechecks access before each call. Start a new chat after changing exposure to refresh the overview and available tools.
+
+Typed requests use the system message from Home Assistant's chat log. Voice requests prepare the Assist prompt and tools while opening the realtime connection. The microphone, tool results and response audio use the same socket. Tool execution waits for Assist to deliver the transcript to the Nova conversation agent.
+
 Exposed scripts appear as tools with their own inputs. Scenes use the turn-on intent. A script or scene can affect other devices, including hidden ones. Only expose actions you want voice users to trigger. For devices without a suitable native intent, expose a narrowly scoped script instead.
+
+### Local time and weather
+
+Nova gets Home Assistant's weekday, date, local time, UTC offset and time zone in every conversation mode. The integration checks the clock at the start of each voice or typed turn and updates the instructions when the minute changes. Standalone text-to-speech skips this context.
+
+For “What's the weather today?”, choose **Read-only Assist tools** or control mode and expose a `weather` entity under **Settings → Voice assistants → Expose**. Current conditions come from Assist's live state. Daily forecasts use [weather.get_forecasts](https://www.home-assistant.io/integrations/weather/) in the requesting user's context. The provider must support daily forecasts and include the requested date. Nova can ask which provider to use if you expose several.
 
 ## Response and speech settings
 
-Open **Settings → Devices & services → Amazon Nova Sonic → Configure**. Setup and Configure both show inline help. Upgrading from 1.2 keeps existing keys, voice, personality and device access. New settings use the defaults below until changed.
+Open **Settings → Devices & services → Amazon Nova Sonic → Configure**. The upgrade replaces the original stock system prompt and fills an empty speech prompt once. Custom text, keys, voice and access settings are preserved. You can edit or clear either prompt afterward. Local time and access rules still apply.
 
 | Setting | Default | How it works |
 | --- | --- | --- |
 | Temperature | 0.70 | Lower for repeatable answers, higher for variety. Range 0–1. |
 | Top P | 0.90 | Lower to narrow the set of likely words. Range 0–1. Change one sampling control at a time. |
 | Max token count (requested) | 3000 | Request 1–4096 output tokens per reply. The direct API can keep its own limit. Custom values also guide the model in the prompt. This is not a guaranteed cutoff. |
-| System instructions and personality | Editable starting prompt | Describe what Nova should say and how it should handle follow-ups. Clear the field to keep only the integration's device rules and any speech or length guidance. |
-| System speech instructions | Empty | Guide spoken delivery, pauses or pronunciation. For example, “Read times slowly and spell out initials.” This text is appended to the same model instructions and also applies to standalone speech synthesis. |
+| Reply language | Match the user's language | Guides Nova's replies without changing the Assist pipeline language or standalone text-to-speech. Choose a compatible voice. |
+| System instructions and personality | Brief replies in the user's language | Use conversation history for follow-ups and ask for clarification when needed. |
+| System speech instructions | Warm, steady delivery | Read times, temperatures and units naturally and speak codes digit by digit. The integration appends this guidance to the direct API's session instructions. It also applies to standalone speech synthesis. |
 | Playback speed | 1.00× | 0.75× to 1.50× in 0.05× steps. Applies to audio played through the Nova TTS engine, including Nova Live. |
 
 The [direct Nova API](https://nova.amazon.com/apis) takes temperature and Top P in `extra_body` and the requested limit in `session.max_output_tokens`. In tests, Nova 2.5 Sonic kept reporting a 3000-token limit and rejected changes to the generated audio speed. Home Assistant therefore adjusts playback locally with FFmpeg's pitch-preserving tempo filter. Normal speed bypasses the filter. Other speeds add a small streaming buffer and do not shorten the model's generation time.
@@ -113,10 +133,10 @@ Try a personality prompt such as “Answer in the language I use. Keep routine r
 
 ## Privacy and sessions
 
-- Amazon receives audio, text, the system prompt and requested tool details, which may include entity information, scripts and results. Use only keys authorized for this data. Protect Home Assistant configuration files and backups.
+- Amazon receives audio, text and instructions including local time and time zone. Read-only and control modes also send the exposed entity overview and allowed tool descriptions when the session starts, even before a device question. Tool results can include live states and up to seven daily forecast entries. Control mode can include exposed script names and inputs. Use **Conversation only** to omit the Assist overview and tools.
 - The integration randomly selects one distinct key per conversation and reuses it on reconnect. There is no automatic quota failover. Keys stay in the Home Assistant config entry.
 - Up to 12 active chats are kept in memory. When a socket expires or a reply is interrupted, Nova reconnects with the initial question and up to 10 recent turns, limited to 600 characters per message. Home Assistant and Amazon may retain their own history or diagnostics.
-- Early audio delivery uses Home Assistant's TTS manager internals. The regular streaming TTS provider is the fallback if the matching audio stream is unavailable. Recheck playback after Core upgrades.
+- Early voice context and audio delivery use Home Assistant's pipeline and TTS internals. Select Nova for all three engines. If the integration cannot match the active voice run, it skips preloading home context and tools. Regular streaming TTS is the fallback for audio delivery. Recheck voice commands and playback after Core upgrades.
 
 ## Troubleshooting
 

@@ -24,8 +24,6 @@ This community integration connects directly to `api.nova.amazon.com` using `nov
 - A [Nova API key](https://nova.amazon.com/apis) with access to the realtime model. Amazon's availability, usage limits and charges apply.
 - Administrator access to install the integration. For hands-free voice, open Home Assistant over HTTPS in a browser with microphone access.
 
-If you tested a version before 0.4, add the integration again under its new domain, `realtime_voice_assistant`. Enter your Nova API key and select **Realtime Voice Assistant** for all three engines in your existing voice assistant. The new sidebar panel opens at `/realtime-voice-assistant`.
-
 ## Install
 
 ### Marketplace

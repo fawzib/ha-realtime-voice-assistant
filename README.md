@@ -161,6 +161,10 @@ Try a personality prompt such as “Answer in the language I use. Keep routine r
 
 To uninstall, switch any affected assistants to other engines, remove the integration in **Devices & services**, then uninstall its files through the original installation method and restart Core.
 
+## Support the project
+
+<a href="https://www.buymeacoffee.com/fawzib" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="217" height="60"></a>
+
 ## License
 
 This project is licensed under the [Apache License 2.0](LICENSE).
